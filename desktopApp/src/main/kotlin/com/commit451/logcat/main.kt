@@ -11,7 +11,15 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.util.prefs.Preferences
 
-fun main() = application {
+fun main(args: Array<String>) {
+    if (args.contentEquals(arrayOf("--version"))) {
+        println("LogNekko ${AppVersion.NAME}")
+        return
+    }
+    launchUi()
+}
+
+private fun launchUi() = application {
     val preferences = remember { Preferences.userRoot().node("com/commit451/logcat") }
     val gateway = remember { DesktopAdbGateway() }
     val controller = remember { LogcatController(gateway, saveAdbOverride = { preferences.put("adbPath", it) }) }

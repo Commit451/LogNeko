@@ -1,0 +1,217 @@
+name: Desktop release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Build-only version (MAJOR.MINOR.PATCH); never creates a release'
+        required: true
+        default: '0.1.0'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate version and source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
+      tag: ${{ steps.metadata.outputs.tag }}
+      commit: ${{ steps.metadata.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Validate tag or manual build version
+        id: metadata
+        env:
+          REQUESTED_VERSION: ${{ inputs.version || '0.1.0' }}
+        run: |
+          python scripts/release.py metadata
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Test release guards and artifact assembly
+        run: python -m unittest discover -s scripts -p 'test_release*.py' -v
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-arm64
+            runner: macos-15
+          - target: macos-x64
+            runner: macos-15-intel
+          - target: windows-x64
+            runner: windows-2025
+          - target: linux-x64
+            runner: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      APP_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_TARGET: ${{ matrix.target }}
+
+      # Never clear or depend on a device in a hosted distribution build.
+      LOGCAT_TEST_ADB: ''
+      LOGCAT_TEST_SERIAL: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - name: Use runner scratch for temporary files
+        run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: '21'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.event_name != 'workflow_dispatch' }}
+      - name: Install Linux packaging and display dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y fakeroot xvfb xauth libgl1 libxi6 libxrender1 libxtst6
+      - name: Locate Windows WiX 3 tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            if (-not $env:WIX) { throw 'WiX 3 is required by JDK 21 jpackage' }
+            $wixBin = Join-Path $env:WIX 'bin'
+            $wixBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:Path = "$wixBin;$env:Path"
+          }
+          Get-Command candle.exe, light.exe -ErrorAction Stop
+      - name: Test and package Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:packageDistributionForCurrentOS --console=plain
+      - name: Test and package macOS
+        if: runner.os == 'macOS'
+        run: ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:packageDistributionForCurrentOS --console=plain
+      - name: Test and package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\gradlew.bat --no-daemon --max-workers=2 "-PappVersion=$env:APP_VERSION" build :desktopApp:packageDistributionForCurrentOS --console=plain
+      - name: Verify native version, architecture, runtime, and GUI; stage downloads
+        run: |
+          if [[ "$RUNNER_OS" == 'Linux' ]]; then
+            xvfb-run -a python scripts/release.py stage --version "$APP_VERSION" --target "$RELEASE_TARGET"
+          else
+            python scripts/release.py stage --version "$APP_VERSION" --target "$RELEASE_TARGET"
+          fi
+      - name: Upload verified platform downloads
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: build/release/${{ matrix.target }}/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+      - name: Retain test and packaging diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ matrix.target }}
+          path: |
+            shared/build/reports/tests/
+            shared/build/test-results/
+            desktopApp/build/compose/logs/
+            build/reports/release-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+  assemble:
+    name: Verify complete download set
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      APP_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: build/release-input
+      - name: Verify inventory and create checksums and installation instructions
+        run: python scripts/release.py assemble --version "$APP_VERSION" --source build/release-input --destination build/release-complete
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-metadata-${{ needs.prepare.outputs.version }}
+          path: |
+            build/release-complete/SHA256SUMS
+            build/release-complete/INSTALL.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          overwrite: true
+      - name: Summarize build-only validation
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          printf '## Build-only validation passed\n\nAll four platform builds passed. Download the dist-* artifacts and release-metadata-%s from this run. No tag or GitHub Release was created.\n' "$APP_VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish tag release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: [prepare, assemble]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: build/release-complete
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-metadata-${{ needs.prepare.outputs.version }}
+          path: build/release-complete
+      - name: Upload draft assets, read back SHA-256 digests, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/publish_release.py --tag "$RELEASE_TAG" --commit "$RELEASE_COMMIT" --directory build/release-complete

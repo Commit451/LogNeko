@@ -1,6 +1,8 @@
-# LogNekko v0.1
+# LogNekko
 
 A standalone, local-first Android Logcat viewer for desktop. Built from the official [JetBrains Kotlin Multiplatform wizard](https://kmp.jetbrains.com/) with **Desktop as the only target**, package/bundle identity **`com.commit451.logcat`**.
+
+Tagged builds appear on [GitHub Releases](https://github.com/Commit451/LogNekko/releases), with installers for macOS (Apple Silicon and Intel), Windows x64, and Linux x64. Releases inherit the repository's visibility; private-repository downloads require repository access. See [release instructions](docs/RELEASING.md) for publishing a version or testing builds without publishing.
 
 ## What works
 
@@ -119,9 +121,9 @@ desktopApp/build/compose/binaries/main/app/LogNekko.app
 desktopApp/build/compose/binaries/main/dmg/
 ```
 
-Windows MSI and Linux DEB formats are configured, but must be built on those operating systems; this is not cross-compilation. The included macOS artifact is **Apple Silicon**, not a universal/Intel build. Windows/Linux runtime behavior has not been verified here.
+The tag-triggered workflow builds each operating system on its native GitHub runner. Local builds only produce packages for the current OS/architecture; this is not cross-compilation. macOS downloads are separate Apple Silicon and Intel builds, not a universal binary. Windows and Linux also have portable archives containing the Java runtime.
 
-JDK 21's macOS `jpackage` rejects a zero-major version. Its internal macOS package/build version is therefore `1.0.0`, while the app and Finder marketing version are **0.1.0**. The default `createDistributable` task restores `CFBundleShortVersionString` and refreshes the outer ad-hoc signature. The DMG produced by Gradle may carry the internal version in its filename.
+Push a version tag such as `v0.1.0` to build and publish the complete download set automatically. The tag controls the in-app version and installer metadata; local builds default to `appVersion` in `gradle.properties` and can override it with `-PappVersion=0.2.3`. JDK 21's macOS packager rejects a zero major, so its internal package/build version is `(major + 1).minor.patch` (for example `1.1.0` for app version `0.1.0`). Finder and the app retain the real version. Release download filenames also use the real version.
 
 These are local development distribution builds: **ad-hoc signed, not Developer ID signed or notarized**. macOS may ask for approval for an externally downloaded copy. Do not disable Gatekeeper globally; use the system's per-app approval workflow or build locally.
 

@@ -22,6 +22,7 @@ class DesktopUiTest {
         try {
             compose.setContent { App(controller) }
             compose.onNodeWithText("LogNekko").assertExists()
+            compose.onNodeWithText("v${AppVersion.NAME}").assertExists()
             compose.onNodeWithText("Bring your own ADB.").assertExists()
             compose.onNodeWithTag("setup").performClick()
             compose.onNodeWithTag("adb-path").assertExists()

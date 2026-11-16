@@ -1,5 +1,7 @@
 # LogNekko v0.1 verification
 
+This records the initial manually packaged v0.1 artifact. Subsequent automated tag builds use the pipeline and version mapping documented in [RELEASING.md](RELEASING.md).
+
 Verified on **2026-11-16**, macOS 26.6.2 / Apple Silicon.
 
 ## Build and automated behavior

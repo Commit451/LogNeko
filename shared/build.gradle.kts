@@ -1,3 +1,11 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.composeMultiplatform)
@@ -5,10 +13,29 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
 }
 
+@CacheableTask
+abstract class GenerateAppVersion : DefaultTask() {
+    @get:Input abstract val versionName: Property<String>
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val target = outputDirectory.file("com/commit451/logcat/AppVersion.kt").get().asFile
+        target.parentFile.mkdirs()
+        target.writeText("package com.commit451.logcat\n\nobject AppVersion {\n    const val NAME = \"${versionName.get()}\"\n}\n")
+    }
+}
+
+val generateAppVersion = tasks.register<GenerateAppVersion>("generateAppVersion") {
+    versionName.set(project.version.toString())
+    outputDirectory.set(layout.buildDirectory.dir("generated/appVersion/commonMain"))
+}
+
 kotlin {
     jvm()
     jvmToolchain(21)
     sourceSets {
+        commonMain { kotlin.srcDir(generateAppVersion.flatMap { it.outputDirectory }) }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
