@@ -190,6 +190,8 @@ def stage(version: str, target: str) -> Path:
     prefix = f"LogNekko-{version}-{target}"
 
     if system == "Darwin":
+        from macos_release import verify_distribution
+
         installer = base / "dmg" / f"LogNekko-{mac_package_version(version)}.dmg"
         run(["hdiutil", "verify", str(installer)])
         with temporary_directory() as directory:
@@ -197,6 +199,7 @@ def stage(version: str, target: str) -> Path:
             mount.mkdir()
             run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(installer)])
             try:
+                verify_distribution(installer, mount / "LogNekko.app")
                 smoke_app(mount / "LogNekko.app", version, target)
             finally:
                 run(["hdiutil", "detach", str(mount)])
@@ -246,7 +249,9 @@ For Debian/Ubuntu: `sudo apt install ./LogNekko-{version}-linux-x64.deb`.
 
 ## Security and access
 
-macOS packages are ad-hoc signed, **not Developer ID signed or notarized**. Windows packages are **unsigned**. Gatekeeper or SmartScreen may require per-app approval. Verify the source and checksums before approving; do not disable OS protections globally. If a managed machine blocks unsigned apps, build locally or wait for signed distributions.
+macOS packages are **Developer ID signed by Commit 451 LLC and notarized by Apple**, with Apple's ticket stapled to each DMG. The app bundle ID is `com.commit451.lognekko`. Download the new DMG and replace the older LogNekko app in Applications; previously downloaded unsigned releases are unchanged. macOS may still show its normal first-open confirmation, but a security bypass is not required.
+
+Windows packages remain **unsigned** and SmartScreen may require per-app approval. Verify the source and checksums; do not disable OS protections globally. Managed-machine policies may apply separately.
 
 `SHA256SUMS` covers every installer/portable archive. On macOS use `shasum -a 256 <file>`; on Linux use `sha256sum <file>`; on Windows use `Get-FileHash <file> -Algorithm SHA256`.
 

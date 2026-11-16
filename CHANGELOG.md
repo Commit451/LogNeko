@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.0.3
 
+- Sign macOS downloads with Commit 451 LLC's Developer ID, notarize them with Apple, and staple each DMG's ticket.
+- Require Gatekeeper acceptance before release publication; never fall back to unsigned macOS release builds.
 - Correct the application bundle ID and Kotlin package to `com.commit451.lognekko`.
 - Keep existing saved settings when changing the app identity.
 

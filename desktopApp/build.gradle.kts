@@ -13,6 +13,15 @@ val versionParts = displayVersion.split('.').map(String::toInt)
 // Always offset the major component so macOS installer versions stay monotonic
 // across 0.x -> 1.x while satisfying JDK 21 jpackage's nonzero-major restriction.
 val macPackageVersion = "${versionParts[0] + 1}.${versionParts[1]}.${versionParts[2]}"
+val macSigningIdentity = providers.environmentVariable("LOGNEKKO_SIGNING_IDENTITY").orNull?.takeIf(String::isNotBlank)
+val macSigningKeychain = providers.environmentVariable("LOGNEKKO_SIGNING_KEYCHAIN").orNull?.takeIf(String::isNotBlank)
+val isMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
+require((macSigningIdentity == null) == (macSigningKeychain == null)) {
+    "Set both LOGNEKKO_SIGNING_IDENTITY and LOGNEKKO_SIGNING_KEYCHAIN, or neither for local development."
+}
+if (isMac && providers.environmentVariable("LOGNEKKO_REQUIRE_SIGNING").orNull == "true") {
+    require(macSigningIdentity != null) { "Release builds require a Developer ID signing identity; refusing an ad-hoc fallback." }
+}
 
 dependencies {
     implementation(project(":shared"))
@@ -36,6 +45,13 @@ compose.desktop {
                 packageBuildVersion = macPackageVersion
                 appCategory = "public.app-category.developer-tools"
                 iconFile.set(project.file("icons/lognekko.icns"))
+                signing {
+                    sign.set(macSigningIdentity != null)
+                    if (macSigningIdentity != null) {
+                        identity.set(macSigningIdentity)
+                        keychain.set(macSigningKeychain)
+                    }
+                }
             }
             windows {
                 iconFile.set(project.file("icons/lognekko.ico"))
@@ -57,17 +73,24 @@ compose.desktop {
 }
 
 // jpackage 21 requires a nonzero macOS package major. Preserve the real product
-// version in Finder/About metadata, then refresh only the outer ad-hoc signature.
-// Distribution builds remain ad-hoc signed, not Developer ID signed/notarized.
+// version before the FINAL signature. Never replace Developer ID with ad-hoc.
+// Compose/jpackage sign nested libraries and the runtime using the same identity.
 val macAppImage = layout.buildDirectory.dir("compose/binaries/main/app/LogNekko.app").get().asFile
-if (System.getProperty("os.name").startsWith("Mac", ignoreCase = true)) {
+if (isMac) {
     tasks.matching { it.name == "createDistributable" }.configureEach {
         val image = macAppImage // Capture a File, not the Gradle script object.
         val marketingVersion = displayVersion
+        val signingIdentity = macSigningIdentity?.let { "Developer ID Application: $it" } ?: "-"
+        val signingKeychain = macSigningKeychain
         doLast {
             val plist = image.resolve("Contents/Info.plist")
             check(ProcessBuilder("/usr/bin/plutil", "-replace", "CFBundleShortVersionString", "-string", marketingVersion, plist.absolutePath).inheritIO().start().waitFor() == 0)
-            check(ProcessBuilder("/usr/bin/codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements", image.absolutePath).inheritIO().start().waitFor() == 0)
+            val command = mutableListOf("/usr/bin/codesign", "--force", "--sign", signingIdentity,
+                "--options", "runtime", "--preserve-metadata=entitlements")
+            if (signingKeychain != null) command.addAll(listOf("--timestamp", "--keychain", signingKeychain))
+            command.add(image.absolutePath)
+            check(ProcessBuilder(command).inheritIO().start().waitFor() == 0)
+            check(ProcessBuilder("/usr/bin/codesign", "--verify", "--deep", "--strict", image.absolutePath).inheritIO().start().waitFor() == 0)
         }
     }
 }

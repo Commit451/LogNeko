@@ -9,15 +9,15 @@ From a tested, up-to-date `main` checkout:
 ```sh
 git switch main
 git pull --ff-only
-git tag 0.0.2
-git push origin 0.0.2
+git tag 0.0.3
+git push origin 0.0.3
 ```
 
 Use a new version for each release, and do not publish both spellings of the same version. Both lightweight and annotated tags are supported. Tags starting with a digit or `v` trigger validation; malformed version tags fail before building, and unrelated tags are ignored. Prerelease suffixes, build metadata, and leading zeroes are intentionally not supported by this first native-installer pipeline. Versions must fit the Windows MSI limits: `255.255.65535`.
 
 The workflow checks out the exact tagged commit, runs the tests, packages each operating system on its native runner, verifies the advertised architecture and version, and launches the bundled app. Linux uses Xvfb for desktop tests. The live-ADB integration test is deliberately disabled on hosted runners so a release does not depend on, or clear, an attached device.
 
-All platform builds must pass before publishing. The final job creates a **draft** release, uploads the complete download set, reads every asset back to verify its size and GitHub SHA-256 digest, and only then publishes. Existing published assets are never overwritten; a moved tag or conflicting draft is rejected. No PAT or signing secrets are required: only the final job receives `contents: write` through the repository's built-in `GITHUB_TOKEN`.
+All platform builds must pass before publishing. The final job creates a **draft** release, uploads the complete download set, reads every asset back to verify its size and GitHub SHA-256 digest, and only then publishes. Existing published assets are never overwritten; a moved tag or conflicting draft is rejected. No PAT is required: only the final job receives `contents: write` through the repository's built-in `GITHUB_TOKEN`. The macOS jobs additionally require the signing/notarization secrets documented below and refuse unsigned fallback releases.
 
 ## Downloads
 
@@ -47,7 +47,7 @@ Manual runs build and verify all platforms but **cannot publish a release or cre
 
 The application bundle ID and Kotlin package are **`com.commit451.lognekko`**; the desktop entry point is `com.commit451.lognekko.MainKt`. Release verification checks both the actual macOS bundle identifier and packaged launcher configuration. The displayed app name remains **LogNekko**.
 
-This replaces the earlier `com.commit451.logcat` bundle identity, so macOS treats it as a different app identity. The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, My packages, and saved filters. That compatibility storage path is not the bundle ID. Older published downloads are unchanged; the new identity takes effect in the next release.
+This replaces the earlier `com.commit451.logcat` bundle identity, so macOS treats it as a different app identity. The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, My packages, and saved filters. That compatibility storage path is not the bundle ID. Older published downloads are unchanged; the new identity takes effect in release **0.0.3**.
 
 The tag controls the in-app label, `--version` output, native package versions, asset filenames, and checksums. `gradle.properties` supplies the local development default. Override it for a local packaging check with:
 
@@ -61,10 +61,31 @@ JDK 21's macOS packager rejects zero-major versions. The internal macOS version 
 
 **Repository visibility is not changed by this workflow.** A private repository's releases are only downloadable by people who have repository access. Public downloads require a deliberate repository-visibility or separate public-distribution decision.
 
-- macOS apps are **ad-hoc signed, not Developer ID signed or notarized**.
+- Starting with **0.0.3**, released macOS apps are **Developer ID Application signed by Commit 451 LLC and notarized by Apple**. Both Apple Silicon and Intel DMGs carry a stapled notarization ticket.
 - Windows packages are **unsigned**.
-- Gatekeeper/SmartScreen may require per-app approval. Verify the source and checksums before approving; do not disable operating-system protections globally. Managed computers may prohibit unsigned applications.
-- A future signing setup needs to replace the macOS ad-hoc signing hook, not run an ad-hoc re-sign after Developer ID signing/notarization.
+- macOS may still show its normal first-open confirmation. Users should download the new DMG and replace the older app in Applications rather than bypass Gatekeeper for an old unsigned copy. SmartScreen and managed-computer policies may apply separately. Do not disable operating-system protections globally.
+- Local Gradle builds without signing configuration remain ad-hoc development builds, **not notarized releases**. Release staging deliberately rejects them.
+
+### Required GitHub Actions secrets
+
+Configure these for the LogNekko repository, supplying values through secure files/stdin rather than committing credentials:
+
+- `MACOS_CERTIFICATE_P12`: base64-encoded, password-encrypted PKCS#12 containing the **Developer ID Application** certificate, its matching private key, and Apple intermediate certificate.
+- `MACOS_CERTIFICATE_PASSWORD`: that PKCS#12 password.
+- `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_PRIVATE_KEY`: the authorized App Store Connect team key used by `notarytool`.
+
+The expected signing team is pinned in `scripts/macos_release.py`. Apple Distribution and Apple Development certificates are not interchangeable with Developer ID Application. Creating the latter may require the Apple Developer Account Holder, even when a team API key can authenticate notarization. No iOS certificate needs to be replaced or revoked.
+
+`macos_release.py setup` imports the identity into a temporary build-only keychain, verifies its type/team, and exports the public identity and keychain path through `GITHUB_ENV`. It never changes the default keychain or prints secrets. `cleanup` runs even after failure and removes only this build's keychain and temporary credential files. Persistent backup signing material must be stored securely outside the repository.
+
+### Signing and notarization order
+
+1. Compose/jpackage signs nested native libraries, the Java runtime and app with Developer ID and secure timestamps. The app uses Hardened Runtime with Compose's Java-runtime entitlements. JDK 21 does not sign the outer DMG, so the notarization script explicitly signs that final container too.
+2. The version-metadata hook preserves the real marketing version and refreshes the outer app signature using the **same Developer ID**, never ad-hoc signing over a signed build.
+3. `macos_release.py notarize --version <version>` submits the **final DMG**, retains its submission ID/digest before waiting, reads Apple's result and validation log back, requires `Accepted` for that exact digest, then staples and validates the ticket.
+4. Release staging verifies the expected Developer ID team, timestamps, Hardened Runtime, stapled DMG ticket, and Gatekeeper acceptance of both the DMG and its mounted app. It then checks identity/version/architecture, bundled-runtime startup and GUI launch. Checksums are generated **after** stapling.
+
+Notarization receipts and Apple's validation logs are retained in `build/reports/notarization/` and the platform report artifact; private keys and keychains are not. If Apple is still processing after the bounded wait, the job fails without publishing. A failed macOS job also retains the original DMG and receipt in a `notarization-retry-*` diagnostic artifact, separate from release downloads. Restore those files and rerun the notarization command to resume the same submission without uploading again. A rebuilt/different DMG requires deliberate receipt review; do not reuse a ticket for changed bytes.
 
 ## Failure and rerun behavior
 
