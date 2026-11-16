@@ -1,0 +1,36 @@
+package com.commit451.logcat
+
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import java.awt.Dimension
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.util.prefs.Preferences
+
+fun main() = application {
+    val preferences = remember { Preferences.userRoot().node("com/commit451/logcat") }
+    val gateway = remember { DesktopAdbGateway() }
+    val controller = remember { LogcatController(gateway, saveAdbOverride = { preferences.put("adbPath", it) }) }
+    DisposableEffect(controller) {
+        val shutdown = Thread({ gateway.close() }, "logcat-shutdown")
+        Runtime.getRuntime().addShutdownHook(shutdown)
+        controller.start(preferences.get("adbPath", ""))
+        onDispose {
+            controller.close()
+            gateway.close()
+            runCatching { Runtime.getRuntime().removeShutdownHook(shutdown) }
+        }
+    }
+    Window(
+        onCloseRequest = { controller.close(); exitApplication() },
+        title = "LogNekko",
+        state = rememberWindowState(width = 1280.dp, height = 820.dp),
+    ) {
+        window.minimumSize = Dimension(1060, 640)
+        App(controller, onCopy = { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null) })
+    }
+}
