@@ -1,4 +1,4 @@
-package com.commit451.logcat
+package com.commit451.lognekko
 
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException

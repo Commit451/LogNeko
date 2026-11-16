@@ -1,4 +1,4 @@
-package com.commit451.logcat
+package com.commit451.lognekko
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*

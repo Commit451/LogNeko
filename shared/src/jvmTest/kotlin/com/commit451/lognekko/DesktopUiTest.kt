@@ -1,4 +1,4 @@
-package com.commit451.logcat
+package com.commit451.lognekko
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule

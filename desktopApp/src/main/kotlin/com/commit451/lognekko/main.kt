@@ -1,4 +1,4 @@
-package com.commit451.logcat
+package com.commit451.lognekko
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -20,6 +20,7 @@ fun main(args: Array<String>) {
 }
 
 private fun launchUi() = application {
+    // Retain the storage path so the bundle/package rename does not reset saved settings.
     val preferences = remember { Preferences.userRoot().node("com/commit451/logcat") }
     val gateway = remember { DesktopAdbGateway() }
     val filterSettings = remember { DesktopFilterSettings(preferences) }

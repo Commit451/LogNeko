@@ -22,7 +22,7 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "com.commit451.logcat.MainKt"
+        mainClass = "com.commit451.lognekko.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "LogNekko"
@@ -31,7 +31,7 @@ compose.desktop {
             vendor = "Commit 451"
             modules("java.prefs", "jdk.unsupported")
             macOS {
-                bundleID = "com.commit451.logcat"
+                bundleID = "com.commit451.lognekko"
                 packageVersion = macPackageVersion
                 packageBuildVersion = macPackageVersion
                 appCategory = "public.app-category.developer-tools"

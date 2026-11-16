@@ -1,4 +1,4 @@
-package com.commit451.logcat
+package com.commit451.lognekko
 
 /** Query syntax follows Android Studio Logcat; plain adjacent words remain a phrase. */
 data class FilterContext(val nowMillis: Long, val myPackages: Set<String> = emptySet())

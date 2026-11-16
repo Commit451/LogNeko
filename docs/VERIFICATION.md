@@ -2,6 +2,8 @@
 
 This records the initial manually packaged v0.1 artifact. Subsequent automated tag builds use the pipeline and version mapping documented in [RELEASING.md](RELEASING.md).
 
+The initial artifact below predates the identity correction to `com.commit451.lognekko`. Its original identifier is retained here as historical verification evidence, not the current bundle/package configuration.
+
 Verified on **2026-11-16**, macOS 26.6.2 / Apple Silicon.
 
 ## Build and automated behavior

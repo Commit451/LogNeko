@@ -1,4 +1,4 @@
-package com.commit451.logcat
+package com.commit451.lognekko
 
 import java.io.EOFException
 import java.io.InputStream

@@ -4,6 +4,8 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import plistlib
+import re
 import struct
 import tempfile
 import unittest
@@ -121,6 +123,43 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(f"LogNekko-{VERSION}-macos-x64.dmg", names)
         self.assertIn(f"LogNekko-{VERSION}-windows-x64.zip", names)
         self.assertIn(f"LogNekko-{VERSION}-linux-x64.tar.gz", names)
+
+    def test_application_identity_matches_bundle_launcher_and_all_kotlin_sources(self):
+        self.assertEqual(release.APP_PACKAGE, "com.commit451.lognekko")
+        build = (release.ROOT / "desktopApp/build.gradle.kts").read_text()
+        self.assertIn(f'bundleID = "{release.APP_PACKAGE}"', build)
+        self.assertIn(f'mainClass = "{release.APP_PACKAGE}.MainKt"', build)
+        package_path = release.APP_PACKAGE.replace(".", "/")
+        generated = (release.ROOT / "shared/build.gradle.kts").read_text()
+        self.assertIn(f'{package_path}/AppVersion.kt', generated)
+        self.assertIn(f'package {release.APP_PACKAGE}\\n', generated)
+        sources = [path for module in ("desktopApp", "shared")
+                   for path in (release.ROOT / module / "src").rglob("*.kt")]
+        self.assertTrue(sources)
+        for source in sources:
+            with self.subTest(source=source.relative_to(release.ROOT)):
+                declarations = re.findall(r"(?m)^package ([\w.]+)$", source.read_text())
+                self.assertEqual(declarations, [release.APP_PACKAGE])
+                self.assertIn(f"/kotlin/{package_path}/", source.as_posix())
+
+    def test_identity_change_preserves_existing_user_settings(self):
+        main = (release.ROOT / "desktopApp/src/main/kotlin/com/commit451/lognekko/main.kt").read_text()
+        self.assertIn('Preferences.userRoot().node("com/commit451/logcat")', main)
+
+    def test_mac_smoke_rejects_wrong_bundle_or_launcher_before_execution(self):
+        app = self.root / "LogNekko.app"
+        contents = app / "Contents"
+        (contents / "app").mkdir(parents=True)
+        for bundle, launcher in (("com.example.wrong", release.APP_PACKAGE),
+                                 (release.APP_PACKAGE, "com.example.wrong")):
+            with self.subTest(bundle=bundle, launcher=launcher):
+                (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))
+                (contents / "app/LogNekko.cfg").write_text(f"[Application]\napp.mainclass={launcher}.MainKt\n")
+                with patch.object(release, "run") as run_command, patch.object(release.subprocess, "Popen") as launch:
+                    with self.assertRaises(AssertionError):
+                        release.smoke_app(app, VERSION, "macos-arm64")
+                    run_command.assert_not_called()
+                    launch.assert_not_called()
 
     def test_assemble_hashes_every_platform_download(self):
         directory = self.bundle()

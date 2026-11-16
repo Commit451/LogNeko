@@ -22,6 +22,7 @@ import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+APP_PACKAGE = "com.commit451.lognekko"
 VERSION_PATTERN = r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 TARGETS = {
     "macos-arm64": ("Darwin", "arm64", ("dmg",)),
@@ -108,7 +109,9 @@ def smoke_app(app: Path, version: str, target: str) -> None:
         executable = app / "Contents/MacOS/LogNekko"
         runtime = app / "Contents/runtime/Contents/Home/lib/server/libjvm.dylib"
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-        assert info["CFBundleIdentifier"] == "com.commit451.logcat"
+        assert info["CFBundleIdentifier"] == APP_PACKAGE
+        config = (app / "Contents/app/LogNekko.cfg").read_text()
+        assert f"app.mainclass={APP_PACKAGE}.MainKt" in config.splitlines(), "Packaged launcher uses the wrong Kotlin package"
         assert info["CFBundleName"] == info["CFBundleExecutable"] == "LogNekko"
         assert info["CFBundleShortVersionString"] == version
         assert info["CFBundleVersion"] == mac_package_version(version)

@@ -45,6 +45,10 @@ Manual runs build and verify all platforms but **cannot publish a release or cre
 
 ## Version handling
 
+The application bundle ID and Kotlin package are **`com.commit451.lognekko`**; the desktop entry point is `com.commit451.lognekko.MainKt`. Release verification checks both the actual macOS bundle identifier and packaged launcher configuration. The displayed app name remains **LogNekko**.
+
+This replaces the earlier `com.commit451.logcat` bundle identity, so macOS treats it as a different app identity. The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, My packages, and saved filters. That compatibility storage path is not the bundle ID. Older published downloads are unchanged; the new identity takes effect in the next release.
+
 The tag controls the in-app label, `--version` output, native package versions, asset filenames, and checksums. `gradle.properties` supplies the local development default. Override it for a local packaging check with:
 
 ```sh

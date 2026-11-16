@@ -20,9 +20,11 @@ abstract class GenerateAppVersion : DefaultTask() {
 
     @TaskAction
     fun generate() {
-        val target = outputDirectory.file("com/commit451/logcat/AppVersion.kt").get().asFile
+        // This task owns the directory; do not retain sources from an old package.
+        outputDirectory.get().asFile.deleteRecursively()
+        val target = outputDirectory.file("com/commit451/lognekko/AppVersion.kt").get().asFile
         target.parentFile.mkdirs()
-        target.writeText("package com.commit451.logcat\n\nobject AppVersion {\n    const val NAME = \"${versionName.get()}\"\n}\n")
+        target.writeText("package com.commit451.lognekko\n\nobject AppVersion {\n    const val NAME = \"${versionName.get()}\"\n}\n")
     }
 }
 

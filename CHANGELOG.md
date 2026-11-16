@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Correct the application bundle ID and Kotlin package to `com.commit451.lognekko`.
+- Keep existing saved settings when changing the app identity.
+
 ## 0.1.0
 
 Initial desktop-only release (`com.commit451.logcat`).
