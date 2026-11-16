@@ -2,7 +2,9 @@ package com.commit451.logcat
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import org.junit.Rule
 import org.junit.Test
 
@@ -43,11 +45,42 @@ class DesktopUiTest {
         } finally { controller.close() }
     }
 
+    @Test fun pauseAndResumeSwitchMaterialIconsWithoutChangingTheAction() {
+        val gateway = object : AdbGateway by unusedGateway {
+            override suspend fun resolve(override: String) = "/test/adb"
+            override suspend fun devices(adb: String) = listOf(AdbDevice("test-emulator", "device", "Test_device"))
+            override fun lines(adb: String, serial: String) = flow<String> { awaitCancellation() }
+        }
+        val controller = LogcatController(gateway)
+        try {
+            compose.setContent { App(controller) }
+            controller.configureAdb()
+            compose.waitUntil { controller.state.value.selectedSerial == "test-emulator" }
+
+            compose.onNodeWithTag("pause").assertIsEnabled().assertTextEquals("Pause")
+            compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("resume-icon", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("pause").performClick()
+            compose.waitUntil { controller.state.value.paused }
+
+            compose.onNodeWithTag("pause").assertTextEquals("Resume")
+            compose.onNodeWithTag("resume-icon", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("pause").performClick()
+            compose.waitUntil { !controller.state.value.paused }
+
+            compose.onNodeWithTag("pause").assertTextEquals("Pause")
+            compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
+        } finally { controller.close() }
+    }
+
     @Test fun noDeviceDisablesDestructiveClear() {
         val controller = LogcatController(unusedGateway)
         try {
             compose.setContent { App(controller) }
             compose.onNodeWithTag("clear-device").assertIsNotEnabled()
+            compose.onNodeWithTag("pause").assertIsNotEnabled().assertTextEquals("Pause")
+            compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithTag("clear-view").performClick()
             compose.waitUntil { controller.state.value.notice?.contains("Device logs were not changed") == true }
         } finally { controller.close() }

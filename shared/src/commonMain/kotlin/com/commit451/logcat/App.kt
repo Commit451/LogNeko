@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSerializable
@@ -85,7 +88,15 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
                         Text("Log stream", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(if (state.paused) "Paused view · still capturing" else connectionLabel(state.connection), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick = { controller.togglePause() }, enabled = state.selectedSerial != null, modifier = Modifier.testTag("pause")) { Text(if (state.paused) "Resume" else "Pause") }
+                    OutlinedButton(onClick = { controller.togglePause() }, enabled = state.selectedSerial != null, modifier = Modifier.testTag("pause")) {
+                        Icon(
+                            imageVector = if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            contentDescription = null, // The adjacent label names the action.
+                            modifier = Modifier.size(ButtonDefaults.IconSize).testTag(if (state.paused) "resume-icon" else "pause-icon"),
+                        )
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(if (state.paused) "Resume" else "Pause")
+                    }
                     FilterChip(selected = state.follow, onClick = { controller.toggleFollow() }, label = { Text("Follow") })
                     OutlinedButton(onClick = { controller.clearView() }, modifier = Modifier.testTag("clear-view")) { Text("Clear view") }
                     TextButton(onClick = { clearTarget = state.selectedDevice }, enabled = state.selectedDevice?.online == true && !state.clearing, modifier = Modifier.testTag("clear-device")) { Text(if (state.clearing) "Clearing…" else "Clear device") }

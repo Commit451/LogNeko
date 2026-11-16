@@ -57,13 +57,20 @@ class LiveAdbUiTest {
             compose.onNodeWithTag("log-detail").assertTextContains("$token-error")
             compose.onNodeWithTag("copy-log").performClick()
             assertTrue(copied.contains("$token-error"))
+            compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
+            val pauseScreenshot = File("build/reports/pause-button.png")
+            pauseScreenshot.parentFile.mkdirs()
+            ImageIO.write(compose.onNodeWithTag("pause").captureToImage().toAwtImage(), "png", pauseScreenshot)
             compose.onNodeWithTag("pause").performClick()
             compose.waitUntil { controller.state.value.paused }
+            compose.onNodeWithTag("resume-icon", useUnmergedTree = true).assertIsDisplayed()
+            ImageIO.write(compose.onNodeWithTag("pause").captureToImage().toAwtImage(), "png", File("build/reports/resume-button.png"))
             emit("i", "while-paused")
             Thread.sleep(250)
             assertEquals(3, controller.state.value.visible.size)
             compose.onNodeWithTag("pause").performClick()
             compose.waitUntil(5_000) { controller.state.value.visible.size == 4 }
+            compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
 
             val screenshot = File("build/reports/live-logcat.png")
             screenshot.parentFile.mkdirs()
