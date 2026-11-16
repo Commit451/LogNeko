@@ -105,6 +105,14 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(release.mac_package_version("1.0.0"), "2.0.0")
         self.assertGreater(tuple(map(int, release.mac_package_version("1.0.0").split("."))), tuple(map(int, release.mac_package_version("0.255.65535").split("."))))
 
+    def test_packaging_explicitly_creates_portable_app_images(self):
+        workflow = (release.ROOT / ".github/workflows/release.yml").read_text()
+        commands = [line for line in workflow.splitlines() if "run:" in line and ":desktopApp:packageDistributionForCurrentOS" in line]
+        self.assertEqual(len(commands), 3)
+        for command in commands:
+            self.assertIn(":desktopApp:createDistributable", command)
+            self.assertIn("-PappVersion=", command)
+
     def test_inventory_is_exact_and_architecture_specific(self):
         names = release.installer_names(VERSION)
         self.assertEqual(len(names), 6)

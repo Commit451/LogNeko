@@ -108,14 +108,14 @@ jobs:
           Get-Command candle.exe, light.exe -ErrorAction Stop
       - name: Test and package Linux
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:packageDistributionForCurrentOS --console=plain
+        run: xvfb-run -a ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --console=plain
       - name: Test and package macOS
         if: runner.os == 'macOS'
-        run: ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:packageDistributionForCurrentOS --console=plain
+        run: ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --console=plain
       - name: Test and package Windows
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\gradlew.bat --no-daemon --max-workers=2 "-PappVersion=$env:APP_VERSION" build :desktopApp:packageDistributionForCurrentOS --console=plain
+        run: .\gradlew.bat --no-daemon --max-workers=2 "-PappVersion=$env:APP_VERSION" build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --console=plain
       - name: Verify native version, architecture, runtime, and GUI; stage downloads
         run: |
           if [[ "$RUNNER_OS" == 'Linux' ]]; then

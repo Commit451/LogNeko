@@ -48,7 +48,7 @@ Manual runs build and verify all platforms but **cannot publish a release or cre
 The tag controls the in-app label, `--version` output, native package versions, asset filenames, and checksums. `gradle.properties` supplies the local development default. Override it for a local packaging check with:
 
 ```sh
-./gradlew -PappVersion=0.2.3 build :desktopApp:packageDistributionForCurrentOS
+./gradlew -PappVersion=0.2.3 build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS
 ```
 
 JDK 21's macOS packager rejects zero-major versions. The internal macOS version is therefore always `(major + 1).minor.patch`; for example, `v0.1.0` has internal version `1.1.0` but displays **0.1.0** in Finder and the app. Offsetting every major keeps native versions increasing when moving from 0.x to 1.x. Release asset filenames always use the real tag version.
