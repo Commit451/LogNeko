@@ -1,6 +1,8 @@
 package com.commit451.logcat
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
@@ -10,6 +12,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.InputStream
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -46,7 +49,7 @@ class AdbLocator(
         else "No executable adb found at that path. Choose adb, the platform-tools folder, or your SDK folder.")
 }
 
-/** Never invokes a shell, kills the user's ADB server, or installs an SDK. */
+/** Uses argument lists and fixed read-only device commands; never kills the user's ADB server. */
 class DesktopAdbGateway(private val locator: AdbLocator = AdbLocator(), private val commandTimeoutMillis: Long = 10_000) : AdbGateway, AutoCloseable {
     private val processLock = Any()
     private val children = mutableSetOf<Process>()
@@ -77,12 +80,28 @@ class DesktopAdbGateway(private val locator: AdbLocator = AdbLocator(), private 
 
     override suspend fun devices(adb: String): List<AdbDevice> = DeviceParser.parse(command(listOf(adb, "devices", "-l")))
 
+    override suspend fun metadata(adb: String, serial: String): DeviceMetadata = coroutineScope {
+        val packages = async { command(listOf(adb, "-s", serial, "shell", "cmd", "package", "list", "packages", "-U"), 4 * 1024 * 1024) }
+        val processes = async { command(listOf(adb, "-s", serial, "shell", "ps", "-A", "-o", "PID,UID,ETIME,NAME"), 4 * 1024 * 1024) }
+        val time = command(listOf(adb, "-s", serial, "shell", "date", "+%s")).trim().toLongOrNull()
+            ?: error("Device did not return a valid clock value.")
+        DeviceMetadataParser.parse(packages.await(), processes.await(), time * 1000L)
+    }
+
     override suspend fun clear(adb: String, serial: String) {
         command(listOf(adb, "-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-c"))
     }
 
-    override fun lines(adb: String, serial: String): Flow<String> = callbackFlow {
-        val process = startProcess(listOf(adb, "-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "2000", "*:V"))
+    override fun lines(adb: String, serial: String): Flow<String> = stream(
+        listOf(adb, "-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "2000", "*:V"),
+    ) { input -> val reader = input.bufferedReader(); ({ reader.readLine() }) }
+
+    override fun records(adb: String, serial: String): Flow<LogEntry> = stream(
+        listOf(adb, "-s", serial, "logcat", "-B", "-b", "main", "-b", "system", "-b", "crash", "-T", "2000"),
+    ) { input -> val reader = BinaryLogcatReader(input); ({ reader.read() }) }
+
+    private fun <T : Any> stream(arguments: List<String>, decoder: (InputStream) -> (() -> T?)): Flow<T> = callbackFlow {
+        val process = startProcess(arguments)
         val errors = StringBuilder()
         val stderr = thread(isDaemon = true, name = "logcat-stderr") {
             try { process.errorStream.bufferedReader().useLines { lines -> lines.forEach { line -> synchronized(errors) { if (errors.length < 8192) errors.appendLine(line.take(1024)) } } } }
@@ -90,10 +109,11 @@ class DesktopAdbGateway(private val locator: AdbLocator = AdbLocator(), private 
         }
         val reader = thread(isDaemon = true, name = "logcat-stdout") {
             try {
-                process.inputStream.bufferedReader().use { input ->
+                process.inputStream.buffered().use { input ->
+                    val readNext = decoder(input)
                     while (true) {
-                        val line = input.readLine() ?: break
-                        if (trySendBlocking(line).isFailure) return@thread
+                        val record = readNext() ?: break
+                        if (trySendBlocking(record).isFailure) return@thread
                     }
                 }
                 val code = process.waitFor()
@@ -108,13 +128,16 @@ class DesktopAdbGateway(private val locator: AdbLocator = AdbLocator(), private 
         }
     }.flowOn(Dispatchers.IO)
 
-    internal suspend fun command(arguments: List<String>): String = withContext(Dispatchers.IO) {
+    internal suspend fun command(arguments: List<String>, outputLimit: Int = 64 * 1024): String = withContext(Dispatchers.IO) {
         val process = startProcess(arguments, mergeErrors = true)
         val text = StringBuilder()
+        var truncated = false
         val reader = thread(isDaemon = true, name = "adb-command-output") {
             try {
                 process.inputStream.bufferedReader().useLines { lines -> lines.forEach { line ->
-                    synchronized(text) { if (text.length < 64 * 1024) text.appendLine(line.take(4096)) }
+                    synchronized(text) {
+                        if (text.length + line.length + 1 <= outputLimit) text.appendLine(line) else truncated = true
+                    }
                 } }
             } catch (_: Exception) { }
         }
@@ -129,6 +152,7 @@ class DesktopAdbGateway(private val locator: AdbLocator = AdbLocator(), private 
                 }
             } ?: error("ADB did not respond within ${commandTimeoutMillis / 1000.0} seconds. Check the device and SDK connection.")
             reader.join(1_000)
+            check(!synchronized(text) { truncated }) { "ADB output exceeded the supported metadata size." }
             val output = synchronized(text) { text.toString().trim() }
             check(exit == 0) { output.ifEmpty { "ADB exited with code $exit" } }
             output

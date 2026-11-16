@@ -93,8 +93,9 @@ class ReleaseTests(unittest.TestCase):
 
     def test_only_version_tags_publish_metadata(self):
         self.assertEqual(release.metadata("push", TAG, "9.9.9"), {"version": VERSION, "tag": TAG})
+        self.assertEqual(release.metadata("push", "0.0.2", "9.9.9"), {"version": "0.0.2", "tag": "0.0.2"})
         self.assertEqual(release.metadata("workflow_dispatch", "main", VERSION), {"version": VERSION, "tag": ""})
-        for tag in ("main", "0.2.3", "v0.2", "v0.2.3-rc.1", "v0.2.3\n"):
+        for tag in ("main", "0.2", "00.2.3", "0.2.3-rc.1", "0.2.3\n", "V0.2.3", "vv0.2.3", "v0.2", "v0.2.3-rc.1", "v0.2.3\n"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.version_from_tag(tag)
         with self.assertRaises(ValueError):
@@ -172,6 +173,21 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(api.remote_assets), 8)
         self.assertEqual([c[0] for c in api.calls].count("PATCH"), 1)
         self.assertEqual(next(p for m, _, p in api.calls if m == "PATCH")["make_latest"], "legacy")
+
+    def test_bare_tag_creates_release_without_adding_a_prefix(self):
+        directory, api = self.bundle(), SyntheticGitHub()
+        result = publish(api, VERSION, SHA, directory, event="push", ref=f"refs/tags/{VERSION}")
+        self.assertEqual(result["tag_name"], VERSION)
+        self.assertFalse(result["draft"])
+
+    def test_bare_tag_is_looked_up_verbatim(self):
+        api = GitHub("fixture/LogNekko")
+        with patch.object(api, "api", return_value={"object": {"type": "commit", "sha": SHA}}) as get:
+            self.assertEqual(api.tag_commit("0.0.2"), SHA)
+            get.assert_called_once_with("git/ref/tags/0.0.2")
+        workflow = (release.ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("- '[0-9]*'", workflow)
+        self.assertIn("- 'v*'", workflow)
 
     def test_manual_build_cannot_publish(self):
         api = SyntheticGitHub()

@@ -41,9 +41,8 @@ def parse_version(value: str) -> tuple[int, int, int]:
 
 
 def version_from_tag(tag: str) -> str:
-    if not tag.startswith("v"):
-        raise ValueError("Release tags must have the form vMAJOR.MINOR.PATCH.")
-    version = tag[1:]
+    # Accept either established spelling without changing the actual Git tag.
+    version = tag[1:] if tag.startswith("v") else tag
     parse_version(version)
     return version
 

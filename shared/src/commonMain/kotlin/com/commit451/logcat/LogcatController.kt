@@ -10,6 +10,8 @@ interface AdbGateway {
     suspend fun resolve(override: String): String
     suspend fun devices(adb: String): List<AdbDevice>
     fun lines(adb: String, serial: String): Flow<String>
+    fun records(adb: String, serial: String): Flow<LogEntry> = lines(adb, serial).mapNotNull { LogParser.parse(it, 0) }
+    suspend fun metadata(adb: String, serial: String): DeviceMetadata = DeviceMetadata()
     suspend fun clear(adb: String, serial: String)
 }
 
@@ -30,6 +32,13 @@ data class LogcatState(
     val evicted: Long = 0,
     val error: String? = null,
     val notice: String? = null,
+    val queryError: String? = null,
+    val metadataWarning: String? = null,
+    val myPackages: Set<String> = emptySet(),
+    val savedFilters: List<SavedLogFilter> = emptyList(),
+    val availablePackages: List<String> = emptyList(),
+    val availableProcesses: List<String> = emptyList(),
+    val availableTags: List<String> = emptyList(),
 ) {
     val selectedDevice: AdbDevice? get() = devices.firstOrNull { it.serial == selectedSerial }
 }
@@ -41,20 +50,33 @@ class LogcatController(
     private val filterDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val saveAdbOverride: (String) -> Unit = {},
     private val buffer: LogBuffer = LogBuffer(),
+    initialMyPackages: Set<String> = emptySet(),
+    initialSavedFilters: List<SavedLogFilter> = emptyList(),
+    private val saveMyPackages: (Set<String>) -> Unit = {},
+    private val saveFilters: (List<SavedLogFilter>) -> Unit = {},
+    private val clock: () -> Long = ::currentLogTimeMillis,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val mutableState = MutableStateFlow(LogcatState())
+    private val mutableState = MutableStateFlow(LogcatState(myPackages = initialMyPackages.toSet(), savedFilters = initialSavedFilters.toList()))
     val state: StateFlow<LogcatState> = mutableState.asStateFlow()
     private val operations = Mutex()
     private var streamJob: Job? = null
     private var discoveryJob: Job? = null
     private var filterJob: Job? = null
+    private var metadataJob: Job? = null
+    private var ageJob: Job? = null
+    private var sessionGeneration = 0L
+    private var filterGeneration = 0L
+    private var pendingRender = false
+    private var deviceMetadata = DeviceMetadata()
+    private val knownTags = linkedSetOf<String>()
     private var nextId = 0L
     private var clearEpoch = 0L
     private var frozenRows: List<LogEntry>? = null
+    private var frozenAtMillis: Long? = null
     private var started = false
     private var reconnectBlocked = false
-    private data class IncomingLine(val epoch: Long, val text: String)
+    private data class IncomingLine(val epoch: Long, val record: LogEntry)
 
     fun start(override: String = "") {
         if (started) return
@@ -62,6 +84,12 @@ class LogcatController(
         configureAdb(override)
         discoveryJob = scope.launch {
             while (isActive) { delay(3_000); refreshNow() }
+        }
+        ageJob = scope.launch {
+            while (isActive) {
+                delay(1_000)
+                if (!state.value.paused && state.value.filter.compiled.hasAge) publish()
+            }
         }
     }
 
@@ -130,13 +158,32 @@ class LogcatController(
     private fun startStream() {
         val adb = state.value.adbPath ?: return
         val serial = state.value.selectedSerial ?: return
+        val generation = ++sessionGeneration
+        metadataJob = scope.launch {
+            while (isActive) {
+                try {
+                    val snapshot = gateway.metadata(adb, serial)
+                    ensureActive()
+                    if (generation != sessionGeneration) return@launch
+                    deviceMetadata = snapshot
+                    val changed = buffer.enrich(snapshot::enrich)
+                    frozenRows = frozenRows?.map(snapshot::enrich)
+                    mutableState.update { it.copy(metadataWarning = null, availablePackages = snapshot.installedPackages.sorted(), availableProcesses = snapshot.processes.values.map { p -> p.name }.distinct().sorted()) }
+                    if (changed || frozenRows != null) publish()
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (generation == sessionGeneration) mutableState.update { it.copy(metadataWarning = "Package/process metadata unavailable: ${e.message}") }
+                }
+                delay(2_000)
+            }
+        }
         mutableState.update { it.copy(connection = Connection.CONNECTING) }
         streamJob = scope.launch {
             try {
                 coroutineScope {
                     val lines = Channel<IncomingLine>(2_048)
                     val producer = launch {
-                        try { gateway.lines(adb, serial).collect { lines.send(IncomingLine(clearEpoch, it)) }; lines.close() }
+                        try { gateway.records(adb, serial).collect { lines.send(IncomingLine(clearEpoch, it)) }; lines.close() }
                         catch (e: Throwable) { lines.close(e) }
                     }
                     mutableState.update { it.copy(connection = Connection.LIVE) }
@@ -158,7 +205,14 @@ class LogcatController(
                                 }
                             }
                             if (batch.isNotEmpty()) {
-                                batch.filter { it.epoch == clearEpoch }.forEach { line -> LogParser.parse(line.text, nextId++)?.let(buffer::add) }
+                                batch.filter { it.epoch == clearEpoch }.forEach { line ->
+                                    val row = deviceMetadata.enrich(line.record.copy(id = nextId++))
+                                    buffer.add(row)
+                                    if (row.tag !in knownTags) {
+                                        if (knownTags.size >= 512) knownTags.remove(knownTags.first())
+                                        knownTags.add(row.tag)
+                                    }
+                                }
                                 publish(captureChanged = true)
                             }
                             terminalFailure?.let { throw it }
@@ -171,16 +225,21 @@ class LogcatController(
         }
     }
 
-    private suspend fun stopStream() { streamJob?.cancelAndJoin(); streamJob = null }
+    private suspend fun stopStream() {
+        sessionGeneration++
+        metadataJob?.cancelAndJoin(); metadataJob = null
+        streamJob?.cancelAndJoin(); streamJob = null
+    }
 
     fun setFilter(filter: LogFilter) = scope.launch {
-        mutableState.update { it.copy(filter = filter) }
+        mutableState.update { it.copy(filter = filter, queryError = null) }
         publish()
     }
 
     fun togglePause() = scope.launch {
         val pause = !state.value.paused
         frozenRows = if (pause) buffer.snapshot() else null
+        frozenAtMillis = if (pause) clock() else null
         mutableState.update { it.copy(paused = pause) }
         publish()
     }
@@ -191,6 +250,7 @@ class LogcatController(
     fun clearView() = scope.launch {
         clearEpoch++
         buffer.clear()
+        knownTags.clear()
         if (state.value.paused) frozenRows = emptyList()
         mutableState.update { it.copy(visible = emptyList(), notice = "View cleared. Device logs were not changed.") }
         publish()
@@ -222,21 +282,78 @@ class LogcatController(
         clearEpoch++
         buffer.clear()
         frozenRows = null
+        frozenAtMillis = null
+        deviceMetadata = DeviceMetadata()
+        knownTags.clear()
+        filterGeneration++
+        pendingRender = false
         filterJob?.cancel()
-        mutableState.update { it.copy(visible = emptyList(), retained = 0, evicted = 0, paused = false) }
+        mutableState.update { it.copy(visible = emptyList(), retained = 0, evicted = 0, paused = false, metadataWarning = null, availableTags = emptyList(), availablePackages = emptyList(), availableProcesses = emptyList()) }
     }
 
     private fun publish(captureChanged: Boolean = false) {
-        mutableState.update { it.copy(retained = buffer.size, evicted = buffer.evicted) }
+        mutableState.update { it.copy(retained = buffer.size, evicted = buffer.evicted, availableTags = knownTags.sorted()) }
         if (captureChanged && state.value.paused) return
+        if (captureChanged && filterJob?.isActive == true) { pendingRender = true; return }
         val snapshot = frozenRows ?: buffer.snapshot()
         val filter = state.value.filter
+        val context = FilterContext(frozenAtMillis ?: clock(), state.value.myPackages)
+        val generation = ++filterGeneration
+        pendingRender = false
         filterJob?.cancel()
         filterJob = scope.launch {
-            val filtered = withContext(filterDispatcher) { if (!filter.active) snapshot else snapshot.filter(filter::matches) }
-            ensureActive()
-            mutableState.update { it.copy(visible = filtered) }
+            try {
+                val filtered = withContext(filterDispatcher) {
+                    if (!filter.active) snapshot else buildList {
+                        snapshot.forEachIndexed { index, row ->
+                            if (index % 128 == 0) ensureActive()
+                            if (filter.matches(row, context)) add(row)
+                        }
+                    }
+                }
+                ensureActive()
+                mutableState.update { it.copy(visible = filtered, queryError = filter.validation) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: QueryEvaluationException) {
+                mutableState.update { it.copy(visible = emptyList(), queryError = e.message) }
+            } finally {
+                if (generation == filterGeneration) {
+                    filterJob = null
+                    if (pendingRender) { pendingRender = false; publish(captureChanged = true) }
+                }
+            }
         }
+    }
+
+    fun configureMyPackages(text: String) = scope.launch {
+        try {
+            val packages = text.split(Regex("[,\\s]+")).filter(String::isNotBlank).toSet()
+            require(packages.size <= 20) { "Configure at most 20 application IDs." }
+            require(packages.all { it.length <= 255 && Regex("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*").matches(it) }) { "Enter application IDs separated by commas or newlines, without wildcards." }
+            saveMyPackages(packages)
+            mutableState.update { it.copy(myPackages = packages, error = null, notice = "My packages saved.") }
+            publish()
+        } catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not save My packages.") } }
+    }
+
+    fun saveCurrentFilter() = scope.launch {
+        val filter = state.value.filter
+        val name = filter.compiled.name ?: return@launch
+        if (filter.validation != null || state.value.queryError != null) return@launch
+        try {
+            val next = state.value.savedFilters.filterNot { it.name == name } + SavedLogFilter(name, filter)
+            require(next.size <= 20) { "You can save 20 filters. Remove one before saving another." }
+            saveFilters(next)
+            mutableState.update { it.copy(savedFilters = next, error = null, notice = "Saved filter: $name") }
+        } catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not save this filter.") } }
+    }
+
+    fun deleteSavedFilter(name: String) = scope.launch {
+        try {
+            val next = state.value.savedFilters.filterNot { it.name == name }
+            saveFilters(next)
+            mutableState.update { it.copy(savedFilters = next, error = null) }
+        } catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not remove this filter.") } }
     }
 
     fun dismissMessage() = scope.launch { mutableState.update { it.copy(error = null, notice = null) } }

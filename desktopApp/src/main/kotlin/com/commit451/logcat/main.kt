@@ -22,7 +22,12 @@ fun main(args: Array<String>) {
 private fun launchUi() = application {
     val preferences = remember { Preferences.userRoot().node("com/commit451/logcat") }
     val gateway = remember { DesktopAdbGateway() }
-    val controller = remember { LogcatController(gateway, saveAdbOverride = { preferences.put("adbPath", it) }) }
+    val filterSettings = remember { DesktopFilterSettings(preferences) }
+    val controller = remember {
+        LogcatController(gateway, saveAdbOverride = { preferences.put("adbPath", it) },
+            initialMyPackages = filterSettings.myPackages(), initialSavedFilters = filterSettings.savedFilters(),
+            saveMyPackages = filterSettings::saveMyPackages, saveFilters = filterSettings::saveFilters)
+    }
     DisposableEffect(controller) {
         val shutdown = Thread({ gateway.close() }, "logcat-shutdown")
         Runtime.getRuntime().addShutdownHook(shutdown)

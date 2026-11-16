@@ -31,8 +31,8 @@ class LogcatControllerTest {
     @Test fun finalPartialBatchSurvivesStreamFailure() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val gateway = object : AdbGateway by FakeGateway() {
-            override fun lines(adb: String, serial: String) = flow {
-                emit("11-16 12:34:56.789 451 452 E Test: final diagnostic")
+            override fun records(adb: String, serial: String) = flow {
+                emit(LogParser.parse("11-16 12:34:56.789 451 452 E Test: final diagnostic", 0)!!)
                 error("fixture disconnected")
             }
         }

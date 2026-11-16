@@ -50,7 +50,7 @@ class DesktopUiTest {
         val gateway = object : AdbGateway by unusedGateway {
             override suspend fun resolve(override: String) = "/test/adb"
             override suspend fun devices(adb: String) = listOf(AdbDevice("test-emulator", "device", "Test_device"))
-            override fun lines(adb: String, serial: String) = flow<String> { awaitCancellation() }
+            override fun records(adb: String, serial: String) = flow<LogEntry> { awaitCancellation() }
         }
         val controller = LogcatController(gateway)
         try {

@@ -63,7 +63,16 @@ kotlin {
 
 tasks.withType<Test>().configureEach {
     // Live ADB tests are opt-in and only accept an explicitly chosen device.
-    environment("LOGCAT_TEST_ADB", System.getenv("LOGCAT_TEST_ADB") ?: "")
-    environment("LOGCAT_TEST_SERIAL", System.getenv("LOGCAT_TEST_SERIAL") ?: "")
+    val adb = System.getenv("LOGCAT_TEST_ADB") ?: ""
+    val serial = System.getenv("LOGCAT_TEST_SERIAL") ?: ""
+    val fixture = System.getenv("LOGCAT_TEST_FIXTURE_APK") ?: ""
+    environment("LOGCAT_TEST_ADB", adb)
+    environment("LOGCAT_TEST_SERIAL", serial)
+    environment("LOGCAT_TEST_FIXTURE_APK", fixture)
+    inputs.property("liveAdb", adb)
+    inputs.property("liveSerial", serial)
+    if (fixture.isNotBlank()) inputs.file(fixture).withPropertyName("logEmitterApk")
+    outputs.upToDateWhen { serial.isBlank() }
+    outputs.doNotCacheIf("Tests use a live Android device") { serial.isNotBlank() }
     testLogging { events("passed", "skipped", "failed") }
 }

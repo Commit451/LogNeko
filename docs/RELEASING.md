@@ -1,6 +1,6 @@
 # Tagged desktop releases
 
-The **Desktop release** workflow in `.github/workflows/release.yml` builds native distributions when a tag matching **`vMAJOR.MINOR.PATCH`** is pushed.
+The **Desktop release** workflow in `.github/workflows/release.yml` builds native distributions when a tag matching **`MAJOR.MINOR.PATCH`** or **`vMAJOR.MINOR.PATCH`** is pushed. The exact pushed tag spelling is preserved in the GitHub Release.
 
 ## Publish a version
 
@@ -9,11 +9,11 @@ From a tested, up-to-date `main` checkout:
 ```sh
 git switch main
 git pull --ff-only
-git tag v0.1.0
-git push origin v0.1.0
+git tag 0.0.2
+git push origin 0.0.2
 ```
 
-Use a new version for each release. Both lightweight and annotated tags are supported. Non-`v` tags are ignored; malformed `v` tags fail validation before building. Prerelease suffixes, build metadata, and leading zeroes are intentionally not supported by this first native-installer pipeline. Versions must fit the Windows MSI limits: `255.255.65535`.
+Use a new version for each release, and do not publish both spellings of the same version. Both lightweight and annotated tags are supported. Tags starting with a digit or `v` trigger validation; malformed version tags fail before building, and unrelated tags are ignored. Prerelease suffixes, build metadata, and leading zeroes are intentionally not supported by this first native-installer pipeline. Versions must fit the Windows MSI limits: `255.255.65535`.
 
 The workflow checks out the exact tagged commit, runs the tests, packages each operating system on its native runner, verifies the advertised architecture and version, and launches the bundled app. Linux uses Xvfb for desktop tests. The live-ADB integration test is deliberately disabled on hosted runners so a release does not depend on, or clear, an attached device.
 

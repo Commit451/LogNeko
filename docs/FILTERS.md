@@ -1,0 +1,106 @@
+# Typed Logcat filters
+
+The main **Filter query** field supports every key shown by Android Studio's Logcat completion popup:
+
+- `age:5m` — keep entries at most five minutes old. Units: `s`, `m`, `h`, `d`.
+- `is:crash` — Java application-crash records and native `libc`/`DEBUG` fatal records.
+- `is:stacktrace` — Java-style stack traces, regardless of severity. Multiline log messages remain one entry.
+- `is:firebase` — Android Studio's Firebase tag allowlist.
+- `is:info` / `is:warn` / `is:error` etc. — an **exact** severity.
+- `level:WARN` — WARN and above. Levels: VERBOSE, DEBUG, INFO, WARN, ERROR, ASSERT. FATAL/WARNING and single-letter aliases are also accepted.
+- `line:needle` — search the formatted entry, including timestamp, PID/TID, tag, package, process, and message.
+- `message:needle` — search only the message body.
+- `name:"Network errors"` — name the filter. It does not restrict matching rows; the last `name:` wins.
+- `package:com.example` — package name contains the value.
+- `package:mine` — your **My packages** application IDs. Also includes ERROR/FATAL messages mentioning one of those IDs, matching Android Studio's useful crash-report behavior.
+- `process:worker` — process name contains the value, including app subprocess names such as `com.example.app:worker`.
+- `tag:Network` — log tag contains the value.
+
+## Type to complete
+
+![LogNekko filter suggestions from the actual desktop UI](filter-suggestions.png)
+
+Type a prefix such as `pa` or `tag:` to open suggestions. **Ctrl+Space** requests suggestions explicitly; the filter icon offers the same entry point. Use **Up/Down** to choose, **Enter/Tab** to insert, and **Escape** to dismiss. Completion replaces only the current term at the caret and preserves the rest of the query.
+
+Package, process, and tag values are suggested from the connected device/current session. `is:`, `level:`, and `age:` have value suggestions. Quoted values are inserted automatically when a suggested value contains spaces or special characters.
+
+## Combine filters
+
+```text
+package:com.example.app tag:Network tag:Database level:WARN age:5m
+```
+
+This means `(Network OR Database) AND package contains com.example.app AND WARN-or-higher AND at most five minutes old`.
+
+- Repeated, non-negated terms with the same key use **OR**.
+- Different keys use **AND**.
+- Negated terms each use **AND**; exclusions are not combined into an OR.
+- Explicit `&` and `|` support parentheses; `&` has higher precedence than `|`.
+- Whitespace between explicit expressions is an implicit, lower-precedence AND.
+- Adjacent unquoted words remain a single ordinary-search phrase.
+
+Examples:
+
+```text
+(tag:Network | level:ERROR) & package:mine
+package:mine -tag:Choreographer -message:heartbeat
+message:"connection refused"
+process=:com.example.app:worker
+tag~:Network|Database
+message~:"timeout|connection (reset|refused)"
+name:"My app errors" package:mine level:ERROR
+```
+
+String fields (`line`, `message`, `package`, `process`, `tag`) accept:
+
+- `-tag:value` for exclusion
+- `tag~:pattern` for a Java regular expression
+- `tag=:value` for an exact value
+- `-tag~:pattern` / `-tag=:value` for negated regex/exact matches
+
+Literal matching is case-insensitive unless **Match case** is enabled. Log-level names remain case-insensitive. Single or double quotes support spaces; escape embedded quotes with a backslash. Unknown colon-containing words, such as URLs, remain ordinary text searches.
+
+The separate **Tag contains**, **PID**, and sidebar minimum-level controls are additional AND constraints. **Reset** clears both the query and those controls.
+
+Malformed/incomplete expressions show a validation error rather than silently becoming a different filter. Queries are limited to 4,096 characters and regex patterns to 1,024. Regex matching has a bounded evaluation budget to prevent pathological patterns from hanging the viewer; an over-budget pattern produces a visible error asking you to simplify it. Java regex features such as lookaround are supported.
+
+## My packages
+
+LogNekko is a standalone desktop app, not an IDE project window. Open **ADB setup → My packages**, enter application IDs separated by commas/newlines, and save. Include debug/flavor IDs separately, for example:
+
+```text
+com.example.app
+com.example.app.debug
+```
+
+These IDs define `package:mine` on any selected device. Without configured IDs, the query shows a setup action. It never guesses which application is yours.
+
+## Named saved filters
+
+Add `name:"My filter"`, then click **Save** or press Enter after dismissing completion. The complete filter is saved: query, extra tag/PID/minimum-level controls, and case setting. Saving the same name updates it. Use **Saved** to restore a filter or delete it. Up to 20 named filters and 20 My packages IDs can be stored.
+
+Only explicit saves persist queries. Logs remain in memory. Saved queries include any search text you enter, so do not save sensitive tokens or other secrets as query values.
+
+## Timestamp and identity details
+
+- Capture uses binary `logger_entry` records rather than trying to infer UID or multiline packet boundaries from formatted text.
+- `age:` compares the log's actual timestamp with the **host computer's clock**, as Android Studio does. A device with an incorrect clock can therefore produce surprising age matches.
+- Age filters update while live even when no new records arrive. Pause freezes the view and its age cutoff; Resume uses the current time again.
+- Package/process metadata comes from read-only ADB package UID and process listings. Process start times and UIDs guard against attaching a reused PID to an older row; already-resolved rows retain their captured identity.
+- Shared UIDs are only resolved when the process name identifies a known package or a unique UID-to-package mapping is available. Ambiguous names stay unknown. Old entries from processes that ended before capture can lack process/package metadata, particularly after uninstall/UID reuse. A metadata failure does not stop log capture.
+
+## Verification fixture
+
+Normal desktop tests need no Android SDK or connected device. For the full live package/process/stacktrace/crash test, build the optional fixture with the existing SDK (the helper is verified on macOS):
+
+```sh
+python3 scripts/build_android_log_fixture.py
+LOGCAT_TEST_ADB="$HOME/Library/Android/sdk/platform-tools/adb" \
+LOGCAT_TEST_SERIAL=emulator-5554 \
+LOGCAT_TEST_FIXTURE_APK="$PWD/build/android-log-emitter/LogNekkoTestFixture.apk" \
+./gradlew :shared:jvmTest
+```
+
+Use a disposable emulator. These tests clear its Logcat buffers, install a debug-only fixture, emit messages from main/worker processes, deliberately crash **only the fixture process**, verify real filter results, and remove the fixture. Physical-device serials are refused. The fixture is not an Android target or a dependency of the desktop application. Live-device tests bypass Gradle's result cache so they must actually execute.
+
+Semantics reference: [Android Studio Logcat queries](https://developer.android.com/studio/debug/logcat#key-value-search).

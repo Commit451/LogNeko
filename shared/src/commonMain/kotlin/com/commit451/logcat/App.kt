@@ -53,7 +53,7 @@ fun App(controller: LogcatController, onCopy: (String) -> Unit = {}) {
                     entry<Route.Console> {
                         ConsoleScreen(state, controller, onSetup = { stack.add(Route.Setup) }, onCopy = onCopy)
                     }
-                    entry<Route.Setup> { SetupScreen(state, controller::configureAdb, back) }
+                    entry<Route.Setup> { SetupScreen(state, controller::configureAdb, controller::configureMyPackages, back) }
                 },
             )
         }
@@ -101,13 +101,23 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
                     OutlinedButton(onClick = { controller.clearView() }, modifier = Modifier.testTag("clear-view")) { Text("Clear view") }
                     TextButton(onClick = { clearTarget = state.selectedDevice }, enabled = state.selectedDevice?.online == true && !state.clearing, modifier = Modifier.testTag("clear-device")) { Text(if (state.clearing) "Clearing…" else "Clear device") }
                 }
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = state.filter.search, onValueChange = { controller.setFilter(state.filter.copy(search = it)) }, modifier = Modifier.weight(1f).focusRequester(searchFocus).testTag("search"), label = { Text("Search logs") }, placeholder = { Text("Message, tag, PID…") }, singleLine = true)
+                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { FilterQueryField(state, controller, searchFocus) }
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(value = state.filter.tag, onValueChange = { controller.setFilter(state.filter.copy(tag = it)) }, modifier = Modifier.width(150.dp).testTag("tag-filter"), label = { Text("Tag contains") }, singleLine = true)
-                    OutlinedTextField(value = state.filter.pid, onValueChange = { controller.setFilter(state.filter.copy(pid = it)) }, modifier = Modifier.width(96.dp).testTag("pid-filter"), label = { Text("PID") }, singleLine = true, isError = state.filter.validation != null)
+                    OutlinedTextField(value = state.filter.pid, onValueChange = { controller.setFilter(state.filter.copy(pid = it)) }, modifier = Modifier.width(96.dp).testTag("pid-filter"), label = { Text("PID") }, singleLine = true, isError = state.filter.pidValidation != null)
+                    FilterChip(selected = state.filter.matchCase, onClick = { controller.setFilter(state.filter.copy(matchCase = !state.filter.matchCase)) }, label = { Text("Match case") })
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { controller.saveCurrentFilter() }, enabled = state.filter.compiled.name != null && state.filter.validation == null && state.queryError == null, modifier = Modifier.testTag("save-filter")) { Text("Save") }
+                    SavedFiltersMenu(state, controller)
                     TextButton(onClick = { controller.setFilter(LogFilter()) }, enabled = state.filter.active, modifier = Modifier.testTag("reset-filters")) { Text("Reset") }
                 }
-                state.filter.validation?.let { Text(it, Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (state.filter.compiled.usesMine && state.myPackages.isEmpty()) {
+                    Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("package:mine needs your application IDs.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onSetup, modifier = Modifier.testTag("configure-mine")) { Text("Set up My packages") }
+                    }
+                }
+                if (state.filter.compiled.needsIdentity) state.metadataWarning?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 (state.error ?: state.notice)?.let { message ->
                     Row(Modifier.fillMaxWidth().background(if (state.error != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(message, Modifier.weight(1f).padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (state.error != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface)
@@ -123,6 +133,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
                             TextButton(onClick = { onCopy(selected.asText()) }, modifier = Modifier.testTag("copy-log")) { Text("Copy") }
                             TextButton(onClick = { selectedId = null }) { Text("Close") }
                         }
+                        Text("Package: ${selected.packageName ?: "unknown"}\nProcess: ${selected.processName ?: "unknown"}   ·   UID: ${selected.uid ?: "—"}", Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("log-identity"), fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         SelectionContainer { Text(selected.message, Modifier.fillMaxWidth().heightIn(max = 130.dp).verticalScroll(rememberScrollState()).testTag("log-detail"), fontFamily = Mono, fontSize = 12.sp) }
                     }
                 }
@@ -215,7 +226,7 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
     }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 9.dp)) {
-            TableCell("TIME", 146); TableCell("LVL", 36); TableCell("PID / TID", 106); TableCell("TAG", 168)
+            TableCell("TIME", 146); TableCell("LVL", 32); TableCell("PID / TID", 100); TableCell("TAG", 150); TableCell("PACKAGE", 180)
             Text("MESSAGE", fontSize = 10.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (state.visible.isEmpty()) {
@@ -223,6 +234,7 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(">_", fontFamily = Mono, fontSize = 34.sp, color = MaterialTheme.colorScheme.primary)
                     val (title, detail) = when {
+                        state.queryError != null -> "Check your filter query." to state.queryError
                         state.adbPath == null -> "Bring your own ADB." to "LogNekko uses the Android SDK already installed on your computer."
                         state.selectedSerial == null -> "Ready when your device is." to "Connect an Android device with USB debugging enabled, or start an emulator."
                         state.connection == Connection.DISCONNECTED -> "Device disconnected." to "Reconnect it and authorize USB debugging. We'll pick it back up."
@@ -246,9 +258,10 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
                     }
                     Row(Modifier.fillMaxWidth().background(bg).clickable { onSelect(entry.id) }.padding(horizontal = 16.dp, vertical = 5.dp).testTag("log-${entry.id}"), verticalAlignment = Alignment.CenterVertically) {
                         LogCell(entry.timestamp, 146, MaterialTheme.colorScheme.onSurfaceVariant)
-                        LogCell(entry.level.letter, 36, levelColor(entry.level))
-                        LogCell("${entry.pid ?: "—"} / ${entry.tid ?: "—"}", 106, MaterialTheme.colorScheme.onSurfaceVariant)
-                        LogCell(entry.tag, 168, levelColor(entry.level))
+                        LogCell(entry.level.letter, 32, levelColor(entry.level))
+                        LogCell("${entry.pid ?: "—"} / ${entry.tid ?: "—"}", 100, MaterialTheme.colorScheme.onSurfaceVariant)
+                        LogCell(entry.tag, 150, levelColor(entry.level))
+                        LogCell(entry.packageName ?: "—", 180, MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(entry.message, Modifier.weight(1f), fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -272,8 +285,9 @@ private fun connectionLabel(connection: Connection): String = when (connection) 
 }
 
 @Composable
-private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: () -> Unit) {
+private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onMyPackages: (String) -> Unit, onBack: () -> Unit) {
     var path by remember { mutableStateOf(state.adbPath.orEmpty()) }
+    var myPackages by remember { mutableStateOf(state.myPackages.sorted().joinToString("\n")) }
     Column(Modifier.fillMaxSize().padding(28.dp)) {
         TextButton(onClick = onBack, modifier = Modifier.testTag("back")) { Text("← Back to logs") }
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
@@ -295,10 +309,15 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: (
                 }
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text("My packages", style = MaterialTheme.typography.titleMedium)
+                Text("LogNekko is not attached to an Android Studio project. Enter your application IDs to define package:mine. Separate IDs with commas or newlines; include each build variant you use.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(value = myPackages, onValueChange = { myPackages = it }, modifier = Modifier.fillMaxWidth().testTag("my-packages"), label = { Text("Application IDs") }, placeholder = { Text("com.example.app\ncom.example.app.debug") }, minLines = 2, maxLines = 4)
+                Button(onClick = { onMyPackages(myPackages) }, modifier = Modifier.testTag("save-my-packages")) { Text("Save My packages") }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text("On your device", style = MaterialTheme.typography.titleMedium)
                 Text("Enable Developer options → USB debugging, connect your device, and accept its authorization prompt. Running emulators appear automatically. Already-connected wireless ADB devices work too.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Privacy & storage", style = MaterialTheme.typography.titleMedium)
-                Text("Only your ADB path is saved. Logs stay in memory, limited to 50,000 rows or 16 million text characters. Closing LogNekko discards them. A fresh connection loads the most recent 2,000 lines. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Your ADB path, My packages, and explicitly saved filters are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNekko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -11,11 +11,14 @@ Tagged builds appear on [GitHub Releases](https://github.com/Commit451/LogNekko/
 - Discovers your existing Android SDK / ADB; never downloads or bundles another ADB.
 - Lists USB devices, running emulators, and already-connected wireless ADB devices.
 - Shows unauthorized/offline devices with actionable status; refreshes discovery every three seconds.
-- Streams the **main, system, and crash** buffers, initially loading the latest **2,000 lines**.
-- Case-insensitive, literal search across the formatted log row; tag substring, exact PID, and minimum-severity filters. Filters combine with AND. Search does not use regex or run shell commands.
+- Streams the **main, system, and crash** buffers as complete binary Logcat records, initially loading the latest **2,000 entries**. Multiline messages, UIDs, and exact timestamps are preserved.
+- Android Studio-style typed queries with suggestions: `age:`, `is:`, `level:`, `line:`, `message:`, `name:`, `package:`, `package:mine`, `process:`, and `tag:`. Press **Ctrl+Space**, type a key prefix, or use the filter icon. See [filter syntax and examples](docs/FILTERS.md).
+- Same-key positive terms combine with OR; different keys and exclusions combine with AND. Supports quotes, `&`/`|`, parentheses, negation, exact matches, and guarded Java regular expressions. The extra tag/PID/severity controls further narrow the query.
+- Resolves package/process identities from the connected device, offers actual names as suggestions, and displays package/UID/process details. Configure **My packages** in ADB setup for `package:mine`.
+- Add `name:"My filter"` and click **Save** (or press Enter with suggestions closed) to save a complete filter; restore/delete it from **Saved**.
 - A virtualized, color-coded log table with timestamp, severity, PID/TID, tag, and message.
 - Click a row for its full message, text selection, and **Copy**.
-- **Pause** freezes the displayed snapshot while capture continues; **Resume** reveals captured logs. Filters still work on the paused snapshot.
+- **Pause** freezes the displayed snapshot and age cutoff while capture continues; **Resume** reveals captured logs. Filters still work on the paused snapshot.
 - **Follow** scrolls to new matching rows. Turn it off to inspect earlier logs.
 - **Clear view** discards only the local buffer. The device and other log viewers are unaffected.
 - **Clear device** explicitly confirms the selected device, then runs `adb -s <serial> logcat -b main -b system -b crash -c`. This also removes history for other tools. New device logs can appear immediately afterward.
@@ -66,11 +69,11 @@ If a device is **unauthorized**, unlock it and accept the USB debugging prompt. 
 - Device logs remain in memory; they are never automatically saved or uploaded.
 - The capture ring is bounded to **50,000 rows or 16,777,216 text characters**, whichever is reached first. Oldest rows rotate out. This is a text budget, not a total JVM heap bound; object overhead, UI state, and a paused snapshot consume additional memory.
 - Individual displayed messages are capped at 16,384 characters.
-- Only the ADB path override is saved, using Java Preferences under `com/commit451/logcat`.
-- Switching devices or reconnecting begins a fresh capture with the latest 2,000 lines. Closing the app discards the session.
+- The ADB path override, My packages, and explicitly saved filter definitions are stored using Java Preferences under `com/commit451/logcat`. Saved filters include their search text; avoid saving secrets in queries. Unnamed searches and captured logs are not automatically persisted.
+- Switching devices or reconnecting begins a fresh capture with the latest 2,000 entries. Closing the app discards the session.
 - Copying a selected log row explicitly places it on the system clipboard; logs may contain sensitive application data.
 
-There is deliberately **no database in v0.1**. If saved sessions or persistent filter presets are introduced later, SQLDelight is the intended database. Adding a database just to retain private logs by default would be unnecessary here.
+There is deliberately **no log database**. Small, explicitly saved filter preferences use Java Preferences; SQLDelight remains the intended option if durable log sessions are added later. Captured device logs are never persisted by default.
 
 ## Architecture / stack
 
@@ -131,4 +134,4 @@ The original terminal icon exports are checked in. Reproduce them with `python3 
 
 ## v0.1 boundaries
 
-No saved log sessions, SQLDelight schema, package-name-to-process resolver, regex query language, export files, Android Studio integration, ADB installation/pairing UI, or auto-update service. This version focuses on reliable local capture, search/filtering, and clear behavior.
+No saved log sessions, SQLDelight schema, export files, direct Android Studio project integration, ADB installation/pairing UI, or auto-update service. `package:mine` uses your configured application IDs rather than inspecting an IDE project. Unavailable historical process names and ambiguous shared-UID identities remain unknown instead of being guessed.
