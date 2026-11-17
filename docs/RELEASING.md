@@ -2,6 +2,8 @@
 
 The **Desktop release** workflow in `.github/workflows/release.yml` builds native distributions when a tag matching **`MAJOR.MINOR.PATCH`** or **`vMAJOR.MINOR.PATCH`** is pushed. The exact pushed tag spelling is preserved in the GitHub Release.
 
+Pull requests are checked by a separate, secret-free **PR tests** workflow; they do not run this release workflow. The public-fork approval policy is a GitHub repository setting and remains pending while the repository is private. See [PR tests and approval setup](CI.md).
+
 ## Publish a version
 
 From a tested, up-to-date `main` checkout:
