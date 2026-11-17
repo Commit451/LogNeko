@@ -77,6 +77,29 @@ class DesktopUiTest {
         } finally { controller.close() }
     }
 
+    @Test fun clearViewRemovesRowsWithoutShowingConfirmation() {
+        val gateway = object : AdbGateway by unusedGateway {
+            override suspend fun resolve(override: String) = "/test/adb"
+            override suspend fun devices(adb: String) = listOf(AdbDevice("test-emulator", "device", "Test_device"))
+            override fun records(adb: String, serial: String) = flow {
+                emit(LogParser.parse("11-16 12:34:56.789 451 452 I Test: before clear", 0)!!)
+                awaitCancellation()
+            }
+        }
+        val controller = LogcatController(gateway)
+        try {
+            compose.setContent { App(controller) }
+            controller.configureAdb()
+            compose.waitUntil { controller.state.value.visible.size == 1 }
+            compose.onNodeWithText("before clear").assertIsDisplayed()
+            compose.onNodeWithTag("clear-view").performClick()
+            compose.waitUntil { controller.state.value.visible.isEmpty() && controller.state.value.retained == 0 }
+            compose.onNodeWithText("before clear").assertDoesNotExist()
+            compose.onNodeWithText("View cleared. Device logs were not changed.").assertDoesNotExist()
+            compose.onNodeWithText("Dismiss").assertDoesNotExist()
+        } finally { controller.close() }
+    }
+
     @Test fun noDeviceDisablesDestructiveClear() {
         val controller = LogcatController(unusedGateway)
         try {
@@ -84,8 +107,9 @@ class DesktopUiTest {
             compose.onNodeWithTag("clear-device").assertIsNotEnabled()
             compose.onNodeWithTag("pause").assertIsNotEnabled().assertTextEquals("Pause")
             compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithTag("clear-view").performClick()
-            compose.waitUntil { controller.state.value.notice?.contains("Device logs were not changed") == true }
+            compose.onNodeWithTag("clear-view").assertIsEnabled().performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText("View cleared. Device logs were not changed.").assertDoesNotExist()
         } finally { controller.close() }
     }
 }

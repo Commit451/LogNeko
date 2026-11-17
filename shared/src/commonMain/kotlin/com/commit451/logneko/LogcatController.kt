@@ -281,7 +281,7 @@ class LogcatController(
         buffer.clear()
         knownTags.clear()
         if (state.value.paused) frozenRows = emptyList()
-        mutableState.update { it.copy(visible = emptyList(), notice = "View cleared. Device logs were not changed.") }
+        mutableState.update { it.copy(visible = emptyList()) }
         publish()
     }
 
