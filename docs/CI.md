@@ -2,12 +2,12 @@
 
 ## Workflow split
 
-- **PR tests** (`.github/workflows/pr-tests.yml`) runs on `pull_request`, testing GitHub's PR merge commit. It runs the Python workflow/release guard tests and Gradle compilation/JVM tests on hosted macOS Apple Silicon, macOS Intel, Windows x64 and Linux x64 runners. Linux uses Xvfb for desktop UI tests.
+- **PR tests** (`.github/workflows/pr-tests.yml`) runs on `pull_request`, testing GitHub's PR merge commit. To keep routine CI costs down, it uses **one GitHub-hosted Ubuntu 24.04 job** for the Python workflow/release guard tests and Gradle compilation/JVM tests. Xvfb provides a display for desktop UI tests. PRs do not run a macOS or Windows matrix.
 - The Gradle command is `build :shared:jvmTest --rerun`. `build` compiles/checks the projects, while the explicit task-scoped rerun ensures Kotlin Multiplatform's shared common/JVM tests actually execute rather than relying on a cached result. Root `test` alone would not select the shared KMP test suite.
 - PR validation does **not** build installers, import signing identities, notarize anything, create tags or publish releases. Live-device tests remain opt-in and are disabled in CI.
-- **Desktop release** remains separate. Version-tag pushes build, verify and publish the native downloads. Its manual dispatch is build-only and cannot publish. Ordinary branch pushes and PR events do not trigger release publication. See [RELEASING.md](RELEASING.md).
+- **Desktop release** remains separate and retains its macOS Apple Silicon, macOS Intel, Windows x64 and Linux x64 builds for native-platform verification and packaging. Version-tag pushes build, verify and publish those downloads. Its manual dispatch is build-only and cannot publish. Ordinary branch pushes and PR events do not trigger release publication. See [RELEASING.md](RELEASING.md).
 
-PR jobs have only `contents: read`, do not reference repository secrets, and check out code with `persist-credentials: false`. Actions are pinned to full commit SHAs, Gradle cache writes are disabled, and only test reports are uploaded. All runners are fresh GitHub-hosted machines, never a self-hosted machine holding signing credentials. New commits cancel obsolete runs for the same PR.
+The PR job has only `contents: read`, does not reference repository secrets, and checks out code with `persist-credentials: false`. Actions are pinned to full commit SHAs, Gradle cache writes are disabled, and only test reports are uploaded. The runner is a fresh GitHub-hosted machine, never a self-hosted machine holding signing credentials. New commits cancel obsolete runs for the same PR.
 
 ## Approval status: public activation is pending
 
@@ -55,4 +55,4 @@ actionlint .github/workflows/pr-tests.yml .github/workflows/release.yml
 ./gradlew build :shared:jvmTest --rerun
 ```
 
-On headless Linux, prefix the Gradle command with `xvfb-run -a`. Reports are under `shared/build/test-results/jvmTest/` and `shared/build/reports/tests/jvmTest/`. In GitHub Actions, download the `pr-tests-*` report artifacts to inspect the actual executed test suites and intentional platform/live-device skips.
+On headless Linux, prefix the Gradle command with `xvfb-run -a`. Reports are under `shared/build/test-results/jvmTest/` and `shared/build/reports/tests/jvmTest/`. In GitHub Actions, download the `pr-tests-ubuntu` report artifact to inspect the actual executed test suites and intentional live-device skips. Platform-specific macOS/Windows behavior is verified by release builds rather than on every PR.
