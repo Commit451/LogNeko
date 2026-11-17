@@ -21,13 +21,12 @@ class PullRequestWorkflowTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: true", header)
         self.assertIn("github.event.pull_request.number", header)
 
-    def test_only_explicit_ephemeral_hosted_runners_are_used(self):
-        pairs = re.findall(r"- target: ([\w-]+)\n\s+runner: ([\w.-]+)", self.workflow)
-        self.assertEqual(len(pairs), 4)
-        self.assertEqual(dict(pairs), {
-            "macos-arm64": "macos-15", "macos-x64": "macos-15-intel",
-            "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04",
-        })
+    def test_only_one_ubuntu_hosted_job_is_used(self):
+        runners = re.findall(r"(?m)^\s+runs-on:\s*([^\s]+)\s*$", self.workflow)
+        self.assertEqual(runners, ["ubuntu-24.04"])
+        jobs = re.findall(r"(?m)^  ([\w-]+):\s*$", self.workflow.split("jobs:", 1)[1])
+        self.assertEqual(jobs, ["test"])
+        self.assertNotIn("matrix", self.workflow)
         self.assertNotIn("self-hosted", self.workflow)
         actions = re.findall(r"uses:\s*([^\s#]+)", self.workflow)
         self.assertTrue(actions)
@@ -46,17 +45,18 @@ class PullRequestWorkflowTests(unittest.TestCase):
                      "LOGCAT_TEST_ADB", "LOGCAT_TEST_SERIAL", "LOGCAT_TEST_FIXTURE_APK"):
             self.assertIn(f"{name}: ''", self.workflow)
 
-    def test_kmp_tests_are_explicitly_executed_on_each_os(self):
+    def test_kmp_tests_are_explicitly_executed_on_ubuntu(self):
         commands = [line.strip() for line in self.workflow.splitlines() if line.strip().startswith("run:") and "gradlew" in line]
-        self.assertEqual(len(commands), 3)
+        self.assertEqual(len(commands), 1)
         for command in commands:
             self.assertIn("build :shared:jvmTest --rerun", command)
             self.assertIn("--no-daemon --max-workers=2", command)
         self.assertTrue(any("xvfb-run -a ./gradlew" in command for command in commands))
-        self.assertTrue(any(".\\gradlew.bat" in command for command in commands))
+        self.assertNotIn("gradlew.bat", self.workflow)
         self.assertIn("python -m unittest discover -s scripts -p 'test_release*.py' -v", self.workflow)
         self.assertIn("if: always()", self.workflow)
         self.assertIn("shared/build/test-results/", self.workflow)
+        self.assertIn("name: pr-tests-ubuntu", self.workflow)
         self.assertNotIn("binaries/", self.workflow)
 
     def test_release_publication_stays_tag_only(self):
