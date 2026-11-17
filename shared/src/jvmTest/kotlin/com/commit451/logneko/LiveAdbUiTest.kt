@@ -77,20 +77,25 @@ class LiveAdbUiTest {
             compose.onNodeWithTag("copy-selection").performClick()
             assertEquals(selectedRows.joinToString("\n") { it.asText() }, copied)
             val warning = selectedRows.first { it.message.endsWith("-warning") }
-            val warningCell = compose.onNodeWithTag("column-cell-message-${warning.id}", useUnmergedTree = true)
-            val layouts = mutableListOf<TextLayoutResult>()
-            warningCell.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
-            val origin = warningCell.fetchSemanticsNode().positionInRoot - compose.onNodeWithTag("log-list").fetchSemanticsNode().positionInRoot
-            val from = layouts.single().getCursorRect(warning.message.indexOf("warning"))
-            val to = layouts.single().getCursorRect(warning.message.length)
-            compose.onNodeWithTag("log-list").performMouseInput {
-                moveTo(origin + Offset(from.left, from.center.y)); press()
-                moveTo(origin + Offset(to.left, to.center.y), delayMillis = 100); release()
+            listOf(false, true).forEach { wrap ->
+                if (controller.state.value.softWrap != wrap) compose.onNodeWithTag("soft-wrap").performClick()
+                compose.waitUntil { controller.state.value.softWrap == wrap }
+                val warningCell = compose.onNodeWithTag("log-text-${warning.id}", useUnmergedTree = true)
+                val layouts = mutableListOf<TextLayoutResult>()
+                warningCell.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+                val origin = warningCell.fetchSemanticsNode().positionInRoot - compose.onNodeWithTag("log-list").fetchSemanticsNode().positionInRoot
+                val messageStart = layouts.single().columnRange(LogColumn.MESSAGE)!!.start
+                val from = layouts.single().getCursorRect(messageStart + warning.message.indexOf("warning"))
+                val to = layouts.single().getCursorRect(messageStart + warning.message.length)
+                compose.onNodeWithTag("log-list").performMouseInput {
+                    moveTo(origin + Offset(from.left, from.center.y)); press()
+                    moveTo(origin + Offset(to.left, to.center.y), delayMillis = 100); release()
+                }
+                compose.onNodeWithTag("log-list").performKeyInput {
+                    keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft)
+                }
+                assertEquals("warning", copied, "Exact real-device substring Copy with Soft wrap=$wrap")
             }
-            compose.onNodeWithTag("log-list").performKeyInput {
-                keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft)
-            }
-            assertEquals("warning", copied, "Copy exactly the highlighted portion of a real captured log")
             val row = controller.state.value.visible.last()
             compose.onNodeWithTag("log-${row.id}").performClick()
             compose.onNodeWithTag("log-detail").assertTextContains("$token-error")
@@ -137,7 +142,7 @@ class LiveAdbUiTest {
             compose.onNodeWithTag("back").performClick()
             compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithTag("search").assertTextContains(token, substring = true)
-            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, whole-row and exact-substring mouse selection and copy, single-row inspection, pause/resume, local clear preserved device history, cancel preserved device history, confirmed clear read back empty, post-clear streaming, navigation.")
+            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, whole-row Copy, exact-substring mouse selection and Copy with Soft wrap off/on, single-row inspection, pause/resume, local clear preserved device history, cancel preserved device history, confirmed clear read back empty, post-clear streaming, navigation.")
         } finally { controller.close() }
     }
 }

@@ -50,39 +50,37 @@ internal class LogSelectionState {
     fun extend(anchor: Long, end: Long) {
         anchorId = anchor; range = LogRowRange(anchor, end); textRange = null; textAnchor = null
     }
-    fun selectText(anchor: LogTextPosition, end: LogTextPosition, columns: List<LogColumn>, includeDate: Boolean) {
+    fun selectText(anchor: LogTextPosition, end: LogTextPosition, columns: List<LogColumn>, includeDate: Boolean, softWrap: Boolean) {
         anchorId = anchor.id
         textAnchor = anchor
         range = LogRowRange(anchor.id, end.id)
-        textRange = LogTextRange(anchor, end, columns, includeDate)
+        textRange = LogTextRange(anchor, end, columns, includeDate, softWrap)
     }
     fun copyText(rows: List<LogEntry>): String = textRange?.copyText(rows)
         ?: range?.entriesIn(rows)?.joinToString("\n") { it.asText() }
         ?: rows.firstOrNull { it.id == anchorId }?.asText().orEmpty()
     fun clear() { anchorId = null; range = null; textRange = null; textAnchor = null }
-    fun reconcile(rows: List<LogEntry>, columns: List<LogColumn>, includeDate: Boolean) {
+    fun reconcile(rows: List<LogEntry>, columns: List<LogColumn>, includeDate: Boolean, softWrap: Boolean) {
         if (anchorId?.let { id -> rows.binarySearchBy(id) { it.id } < 0 } == true ||
             range?.entriesIn(rows)?.isEmpty() == true ||
-            textRange?.let { it.columns != columns || it.includeDate != includeDate } == true) clear()
+            textRange?.let { it.columns != columns || it.includeDate != includeDate || it.softWrap != softWrap } == true) clear()
     }
 
     companion object {
         val Saver = listSaver<LogSelectionState, Long>(
             save = { state ->
                 listOfNotNull(state.anchorId, state.range?.endId) + (state.textRange?.let { text ->
-                    listOf(text.anchor.column.ordinal.toLong(), text.anchor.offset.toLong(),
-                        text.end.column.ordinal.toLong(), text.end.offset.toLong(),
+                    listOf(text.anchor.offset.toLong(), text.end.offset.toLong(),
                         text.columns.fold(0L) { mask, column -> mask or (1L shl column.ordinal) },
-                        if (text.includeDate) 1L else 0L)
+                        if (text.includeDate) 1L else 0L, if (text.softWrap) 1L else 0L)
                 } ?: emptyList())
             },
             restore = { saved -> LogSelectionState().apply {
                 saved.firstOrNull()?.let(::inspect)
                 if (saved.size == 2) extend(saved[0], saved[1])
-                if (saved.size == 8) selectText(
-                    LogTextPosition(saved[0], LogColumn.entries[saved[2].toInt()], saved[3].toInt()),
-                    LogTextPosition(saved[1], LogColumn.entries[saved[4].toInt()], saved[5].toInt()),
-                    LogColumn.entries.filter { saved[6] and (1L shl it.ordinal) != 0L }, saved[7] == 1L,
+                if (saved.size == 7) selectText(
+                    LogTextPosition(saved[0], saved[2].toInt()), LogTextPosition(saved[1], saved[3].toInt()),
+                    LogColumn.entries.filter { saved[4] and (1L shl it.ordinal) != 0L }, saved[5] == 1L, saved[6] == 1L,
                 )
             } },
         )
@@ -110,6 +108,8 @@ internal fun Modifier.logSelectionInput(
     selection: LogSelectionState,
     columns: List<LogColumn>,
     includeDate: Boolean,
+    softWrap: Boolean,
+    horizontal: LogHorizontalScroll,
     textLayouts: LogTextLayouts,
     onInspect: (Long) -> Unit,
     onRangeSelection: () -> Unit,
@@ -119,6 +119,7 @@ internal fun Modifier.logSelectionInput(
     val currentRows by rememberUpdatedState(rows)
     val currentColumns by rememberUpdatedState(columns)
     val currentIncludeDate by rememberUpdatedState(includeDate)
+    val currentSoftWrap by rememberUpdatedState(softWrap)
     val inspect by rememberUpdatedState(onInspect)
     val rangeSelection by rememberUpdatedState(onRangeSelection)
     val copy by rememberUpdatedState(onCopy)
@@ -127,12 +128,13 @@ internal fun Modifier.logSelectionInput(
 
     fun textPosition(position: Offset, id: Long): LogTextPosition? {
         val viewport = listState.layoutInfo
-        val clipped = position.copy(y = position.y.coerceIn(viewport.viewportStartOffset.toFloat(), (viewport.viewportEndOffset - 1).coerceAtLeast(viewport.viewportStartOffset).toFloat()))
+        val width = textLayouts.coordinates?.size?.width?.toFloat() ?: position.x
+        val clipped = Offset(position.x.coerceIn(0f, (width - 1f).coerceAtLeast(0f)), position.y.coerceIn(viewport.viewportStartOffset.toFloat(), (viewport.viewportEndOffset - 1).coerceAtLeast(viewport.viewportStartOffset).toFloat()))
         return textLayouts.positionAt(clipped, id, requireGlyph = false)
     }
 
-    LaunchedEffect(selection, rows, columns, includeDate) { selection.reconcile(rows, columns, includeDate) }
-    LaunchedEffect(selection, selection.dragging, edge, scrollStep) {
+    LaunchedEffect(selection, rows, columns, includeDate, softWrap) { selection.reconcile(rows, columns, includeDate, softWrap) }
+    LaunchedEffect(selection, selection.dragging, edge, scrollStep, horizontal, softWrap) {
         // Keep scrolling while the button is held at an edge, even without further mouse moves.
         while (selection.dragging && isActive) {
             delay(16)
@@ -144,19 +146,27 @@ internal fun Modifier.logSelectionInput(
                 y > layout.viewportEndOffset - edge -> ((y - layout.viewportEndOffset + edge) / edge).coerceIn(0f, 1f)
                 else -> 0f
             }
-            if (distance != 0f) {
-                listState.scrollBy(distance * scrollStep)
+            val width = textLayouts.coordinates?.size?.width?.toFloat() ?: 0f
+            val x = selection.pointer.x
+            val horizontalDistance = if (softWrap || selection.textRange == null) 0f else when {
+                x < edge -> -((edge - x) / edge).coerceIn(0f, 1f)
+                x > width - edge -> ((x - width + edge) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (distance != 0f || horizontalDistance != 0f) {
+                if (distance != 0f) listState.scrollBy(distance * scrollStep)
+                if (horizontalDistance != 0f) horizontal.scrollBy(horizontalDistance * scrollStep)
                 listState.rowAt(y, clampToEdge = true)?.let { id ->
                     val text = selection.textRange
                     if (text == null) selection.extend(anchor, id)
-                    else textPosition(selection.pointer, id)?.let { selection.selectText(text.anchor, it, text.columns, text.includeDate) }
+                    else textPosition(selection.pointer, id)?.let { selection.selectText(text.anchor, it, text.columns, text.includeDate, text.softWrap) }
                 }
             }
         }
     }
 
     return this
-        .onGloballyPositioned { textLayouts.coordinates = it }
+        .onGloballyPositioned { textLayouts.coordinates = it; textLayouts.horizontal = if (softWrap) null else horizontal }
         .focusRequester(focus)
         .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -178,15 +188,15 @@ internal fun Modifier.logSelectionInput(
             }
         }
         .focusable()
-        .pointerInput(selection, listState, textLayouts, columns, includeDate) {
+        .pointerInput(selection, listState, textLayouts, columns, includeDate, softWrap, horizontal) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 if (down.type != PointerType.Mouse || !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
                 val start = listState.rowAt(down.position.y, clampToEdge = false) ?: return@awaitEachGesture
-                val startText = textLayouts.positionAt(down.position, start, requireGlyph = true)
+                val startText = if (down.position.x < 16.dp.toPx()) null else textLayouts.positionAt(down.position, start, requireGlyph = true)
                 val shift = currentEvent.keyboardModifiers.isShiftPressed
                 val anchor = if (shift) selection.anchorId?.takeIf { id -> currentRows.binarySearchBy(id) { it.id } >= 0 } ?: start else start
-                val anchorText = if (shift) selection.textAnchor?.takeIf { it.id == anchor && it.column in currentColumns }
+                val anchorText = if (shift) selection.textAnchor?.takeIf { it.id == anchor }
                     else startText
                 down.consume() // Prevent row clickable/scrollable from interpreting this same gesture.
                 focus.requestFocus()
@@ -195,7 +205,7 @@ internal fun Modifier.logSelectionInput(
                 var moved = false
                 try {
                     if (shift) {
-                        if (anchorText != null) textPosition(down.position, start)?.let { selection.selectText(anchorText, it, currentColumns, currentIncludeDate) }
+                        if (anchorText != null) textPosition(down.position, start)?.let { selection.selectText(anchorText, it, currentColumns, currentIncludeDate, currentSoftWrap) }
                         else selection.extend(anchor, start)
                         rangeSelection()
                     }
@@ -213,7 +223,7 @@ internal fun Modifier.logSelectionInput(
                             rangeSelection()
                         }
                         if (moved) {
-                            if (anchorText != null && endText != null) selection.selectText(anchorText, endText, currentColumns, currentIncludeDate)
+                            if (anchorText != null && endText != null) selection.selectText(anchorText, endText, currentColumns, currentIncludeDate, currentSoftWrap)
                             else if (anchorText == null) selection.extend(anchor, end)
                         }
                         change.consume()

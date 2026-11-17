@@ -157,6 +157,56 @@ environment, bundled Java, existing SDK discovery, live Logcat reader creation,
 and owned-reader cleanup on exit. This is a verified local app image, not a newly
 published or notarized release.
 
+## Studio-style formatting, wrapping, and horizontal scrolling
+
+The combined source passed **189 JVM/Compose tests with zero failures, errors, or
+skips**, including the desktop startup test and both live suites on a separately
+launched read-only disposable emulator. The **46 Python release tests**, workflow
+lint, full Gradle `build`, and `:desktopApp:createDistributable` passed as well.
+
+`LogWrappingUiTest` verifies the actual production UI with real mouse/key input:
+
+- Default-off wrapping, a visible functional horizontal scrollbar, sideways wheel
+  scrolling, and exact Copy of a substring initially beyond the right edge.
+- A remembered Soft-Wrap toggle, full-width continuation lines, hard-newline
+  padding only in unwrapped mode, and unchanged captured messages.
+- Preference readback and app recreation using isolated real Java Preferences,
+  Settings navigation, and visible failed-save/retry behavior.
+- Held horizontal edge-drag selection, resize reflow without changing an existing
+  selection, and no accidental detail-panel opening while selecting.
+- A 60,000-character unwrapped logical line whose natural pixel width exceeds
+  Compose's packed Constraints limit, including normal-size rendering and exact
+  copying of the final character at its far end.
+- The 100,000-character logical-line safeguard, a clear forced-wrap indication,
+  and restoration of the user's saved choice after those logs leave the view.
+
+`LogPresentationTest` checks formatter padding, JSON/Unicode preservation, metadata
+shortening, complete raw-record Copy, hidden fields, and the exact safety-boundary
+conditions including formatted header width. `LogHorizontalScrollTest` verifies
+clamping, resize, lazy-item width retention, and pruning evicted records.
+`ViewSettingsControllerTest` and `DesktopViewSettingsTest` cover defaults,
+persistence, capture/filter/pause preservation, failures, cancellation, and
+temporary safety wrapping without overwriting the user's stored preference.
+
+The existing column tests now inspect actual field annotations and glyph
+coordinates in the unified Text rather than relying on retired per-cell widgets.
+The eleven text-selection regressions still run in explicit wrapped mode, while
+the new suite covers the default unwrapped mode. `LiveAdbUiTest` additionally
+copies the exact `warning` substring from a real ADB record with wrapping both
+off and on.
+
+Rendered synthetic-data evidence is in `shared/build/reports/`:
+`log-unwrapped-scrolled-selection.png`, `log-soft-wrapped.png`, and
+`log-extreme-unwrapped.png`. The main documentation image is refreshed from the
+production-UI synthetic branding test. These are Compose-rendered captures, not
+external native-window screenshots.
+
+The rebuilt app image passed strict ad-hoc signature verification, bundled
+`--version` with an empty PATH and JAVA_HOME unset, and the Finder-like packaged
+smoke test including live ADB discovery and owned-reader cleanup. Its packaged
+shared-JAR entry payloads match the tested build, including the new view settings.
+No release or notarization was performed.
+
 ## Native package verification
 
 For a local macOS build, verify the actual DMG, mount it read-only, and check:

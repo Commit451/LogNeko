@@ -20,19 +20,45 @@ Back from setup returns to Settings, and the **X** in the top-left returns to lo
 Capture continues while Settings is open, preserving your filter, Pause, and Follow
 choices.
 
+## Wrapping and horizontal scrolling
+
+**Soft wrap starts off**, like Android Studio Logcat. A long logical line remains
+on one line and can be read using the horizontal scrollbar or sideways wheel /
+trackpad scrolling; message bodies are not cut off with an ellipsis. Turn on the
+**Soft wrap** chip beside Match case to wrap at the available log-view width. The
+choice is saved between launches, independently of capture, filters, and Pause.
+
+Headers and messages form one text stream, so wrapped continuation lines can use
+the full view width instead of staying in a narrow message cell. Real newlines
+remain newlines in both modes: with wrapping off, continuation lines are padded
+to align beneath the message; with wrapping on, only the original indentation is
+retained. JSON is not automatically pretty-printed. Tags and package names use
+Studio-style middle shortening at 23 and 35 characters respectively; full captured
+values remain available to filtering, details, and whole-record Copy.
+
+As a safety guard, a visible logical line over 100,000 characters (including its
+formatted header) forces wrapping for the view. The UI explains this and disables
+the toggle while necessary. LogNeko retains the user's saved choice and returns
+to it when those records are filtered out or cleared, rather than permanently
+changing that preference. Column order, visibility, colors, and timestamp
+precision remain LogNeko's existing choices; this is presentation-rule parity,
+not a pixel-identical clone of the IntelliJ editor.
+
 ## Selecting and copying logs
 
 - **Drag directly over text** to highlight exactly the characters you want: one
   value inside a JSON blob, several wrapped lines, or a range across multiple logs.
-  **⌘C / Ctrl+C** and **Copy** copy only that highlighted text. Original whitespace,
-  newlines, and Unicode are preserved; visual wrapping adds no newlines to Copy.
-- Long messages and stack traces wrap in the main table instead of being cut off.
-  Scroll to any part of a large message, or hold the pointer at the top/bottom edge
-  while dragging to scroll and extend the selection.
+  **⌘C / Ctrl+C** and **Copy** copy the highlighted formatted text, including its
+  column padding and, when wrapping is off, continuation-line alignment padding.
+  Visual soft wraps never add newlines to Copy; Unicode and captured data are not
+  rewritten. Use whole-record Copy for the complete original record.
+- Scroll to any part of a large message, or hold the pointer at the top/bottom edge
+  while dragging to extend the selection vertically. In unwrapped mode, holding
+  at the left/right edge also scrolls and extends a text selection horizontally.
 - **Drag in the left margin** for complete-record selection. Copy then includes
   full records in display order, even offscreen rows and fields hidden by column
-  settings. Text selection instead copies displayed fields, with tabs between
-  columns and newlines between records; hidden fields are never inserted.
+  settings. Text selection instead copies displayed fields with their rendered
+  spacing and newlines between records; hidden fields are never inserted.
 - **Shift-click** extends the selection from its anchor. **⌘A / Ctrl+A** while the
   log list is focused selects all matching records, not just the visible viewport.
 - **Escape** or **Deselect** clears the range. An ordinary click still opens a
@@ -41,7 +67,7 @@ choices.
 Capture continues during selection, but Follow temporarily stops moving the view
 until you deselect. New records do not expand the selection. Changing the filter
 or device, clearing logs, or evicting a selected endpoint from the bounded buffer
-clears the selection rather than copying a different range. Changing column/time
+clears the selection rather than copying a different range. Changing wrapping or column/time
 presentation clears character selections whose offsets would no longer correspond
 to the same display. Search-field keyboard shortcuts still operate on the search
 text, not the selected logs.

@@ -85,7 +85,7 @@ class ConsoleLayoutUiTest {
             compose.waitUntil(timeoutMillis = 10_000) { controller.state.value.selectedSerial == second.serial && controller.state.value.visible.singleOrNull()?.message == "Synthetic fixture from ${second.serial}" }
             compose.onNodeWithTag("device-menu").assertDoesNotExist()
             compose.onNodeWithTag("device-selector").assertTextContains(second.serial)
-            compose.onNodeWithText("Synthetic fixture from ${second.serial}").assertIsDisplayed()
+            compose.onNodeWithText("Synthetic fixture from ${second.serial}", substring = true).assertIsDisplayed()
 
             compose.onNodeWithTag("search").performTextInput("level:ERROR")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }

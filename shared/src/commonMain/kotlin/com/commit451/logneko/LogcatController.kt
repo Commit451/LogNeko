@@ -34,6 +34,9 @@ data class LogcatState(
     val filter: LogFilter = LogFilter(),
     val visibleColumns: Set<LogColumn> = LogColumn.defaults,
     val includeDateInTime: Boolean = true,
+    val softWrap: Boolean = false,
+    val softWrapForced: Boolean = false,
+    val viewSettingsError: String? = null,
     val columnSettingsError: String? = null,
     val visible: List<LogEntry> = emptyList(),
     val retained: Int = 0,
@@ -48,6 +51,7 @@ data class LogcatState(
     val availableTags: List<String> = emptyList(),
 ) {
     val selectedDevice: AdbDevice? get() = devices.firstOrNull { it.serial == selectedSerial }
+    val effectiveSoftWrap: Boolean get() = softWrap || softWrapForced
 }
 
 /** State mutations are confined to [dispatcher]; the desktop uses Swing's main dispatcher. */
@@ -64,12 +68,15 @@ class LogcatController(
     private val saveVisibleColumns: (Set<LogColumn>) -> Unit = {},
     initialIncludeDateInTime: Boolean = true,
     private val saveIncludeDateInTime: (Boolean) -> Unit = {},
+    initialSoftWrap: Boolean = false,
+    private val saveSoftWrap: (Boolean) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutableState = MutableStateFlow(LogcatState(
         savedFilters = initialSavedFilters.toList(),
         visibleColumns = initialVisibleColumns.toSet(),
         includeDateInTime = initialIncludeDateInTime,
+        softWrap = initialSoftWrap,
     ))
     val state: StateFlow<LogcatState> = mutableState.asStateFlow()
     private val operations = Mutex()
@@ -267,11 +274,22 @@ class LogcatController(
 
     fun toggleFollow() = scope.launch { mutableState.update { it.copy(follow = !it.follow) } }
 
+    fun setSoftWrap(enabled: Boolean) = scope.launch {
+        try {
+            saveSoftWrap(enabled)
+            mutableState.update { it.copy(softWrap = enabled, viewSettingsError = null) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            mutableState.update { it.copy(viewSettingsError = "Could not save wrapping preference: ${e.message ?: "Please try again."}") }
+        }
+    }
+
     fun setColumnVisible(column: LogColumn, visible: Boolean) = scope.launch {
         val next = if (visible) state.value.visibleColumns + column else state.value.visibleColumns - column
         try {
             saveVisibleColumns(next)
             mutableState.update { it.copy(visibleColumns = next, columnSettingsError = null) }
+            publish()
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             mutableState.update { it.copy(columnSettingsError = "Could not save column settings: ${e.message ?: "Please try again."}") }
@@ -282,6 +300,7 @@ class LogcatController(
         try {
             saveIncludeDateInTime(includeDate)
             mutableState.update { it.copy(includeDateInTime = includeDate, columnSettingsError = null) }
+            publish()
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             mutableState.update { it.copy(columnSettingsError = "Could not save column settings: ${e.message ?: "Please try again."}") }
@@ -294,7 +313,7 @@ class LogcatController(
         buffer.clear()
         knownTags.clear()
         if (state.value.paused) frozenRows = emptyList()
-        mutableState.update { it.copy(visible = emptyList()) }
+        mutableState.update { it.copy(visible = emptyList(), softWrapForced = false) }
         publish()
     }
 
@@ -330,7 +349,7 @@ class LogcatController(
         filterGeneration++
         pendingRender = false
         filterJob?.cancel()
-        mutableState.update { it.copy(visible = emptyList(), retained = 0, evicted = 0, paused = false, metadataWarning = null, availableTags = emptyList(), availablePackages = emptyList(), availableProcesses = emptyList()) }
+        mutableState.update { it.copy(visible = emptyList(), retained = 0, evicted = 0, paused = false, softWrapForced = false, metadataWarning = null, availableTags = emptyList(), availablePackages = emptyList(), availableProcesses = emptyList()) }
     }
 
     private fun publish(captureChanged: Boolean = false) {
@@ -340,24 +359,27 @@ class LogcatController(
         val snapshot = frozenRows ?: buffer.snapshot()
         val filter = state.value.filter
         val context = FilterContext(frozenAtMillis ?: clock())
+        val columns = LogColumn.entries.filter { it in state.value.visibleColumns }
+        val includeDate = state.value.includeDateInTime
         val generation = ++filterGeneration
         pendingRender = false
         filterJob?.cancel()
         filterJob = scope.launch {
             try {
-                val filtered = withContext(filterDispatcher) {
-                    if (!filter.active) snapshot else buildList {
+                val (filtered, forceWrap) = withContext(filterDispatcher) {
+                    val result = if (!filter.active) snapshot else buildList {
                         snapshot.forEachIndexed { index, row ->
                             if (index % 128 == 0) ensureActive()
                             if (filter.matches(row, context)) add(row)
                         }
                     }
+                    result to requiresSoftWrap(result, columns, includeDate)
                 }
                 ensureActive()
-                mutableState.update { it.copy(visible = filtered, queryError = filter.validation) }
+                mutableState.update { it.copy(visible = filtered, softWrapForced = forceWrap, queryError = filter.validation) }
             } catch (e: CancellationException) { throw e }
             catch (e: QueryEvaluationException) {
-                mutableState.update { it.copy(visible = emptyList(), queryError = e.message) }
+                mutableState.update { it.copy(visible = emptyList(), softWrapForced = false, queryError = e.message) }
             } finally {
                 if (generation == filterGeneration) {
                     filterJob = null

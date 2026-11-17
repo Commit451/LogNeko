@@ -1,6 +1,9 @@
 package com.commit451.logneko
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,11 +20,20 @@ import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +44,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.runtime.serialization.NavBackStackSerializer
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.launch
 
 @Serializable
 private sealed interface Route : NavKey {
@@ -121,6 +134,8 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { FilterQueryField(state, controller, searchFocus) }
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(selected = state.filter.matchCase, onClick = { controller.setFilter(state.filter.copy(matchCase = !state.filter.matchCase)) }, label = { Text("Match case") })
+                FilterChip(selected = state.effectiveSoftWrap, onClick = { controller.setSoftWrap(!state.softWrap) },
+                    enabled = !state.softWrapForced, label = { Text("Soft wrap") }, modifier = Modifier.testTag("soft-wrap"))
                 if (selectedRows.isNotEmpty() && selection.textRange?.collapsed != true) {
                     Text(if (selection.textRange != null) "Text selected" else "${selectedRows.size} selected", fontSize = 11.sp, modifier = Modifier.testTag("selection-count"))
                     TextButton(onClick = { selection.copyText(state.visible).takeIf { it.isNotEmpty() }?.let(onCopy) }, modifier = Modifier.testTag("copy-selection")) { Text("Copy") }
@@ -132,6 +147,9 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
                 TextButton(onClick = { controller.setFilter(LogFilter()) }, enabled = state.filter.active, modifier = Modifier.testTag("reset-filters")) { Text("Reset") }
             }
             if (state.filter.compiled.needsIdentity) state.metadataWarning?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            state.viewSettingsError?.let { Text(it, Modifier.padding(horizontal = 20.dp).testTag("view-settings-error"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            if (state.softWrapForced) Text("Soft wrap is required while a visible line exceeds 100,000 characters.",
+                Modifier.padding(horizontal = 20.dp).testTag("soft-wrap-required"), style = MaterialTheme.typography.bodySmall)
             (state.error ?: state.notice)?.let { message ->
                 Row(Modifier.fillMaxWidth().background(if (state.error != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(message, Modifier.weight(1f).padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (state.error != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface)
@@ -192,15 +210,30 @@ private fun LogTable(state: LogcatState, selectedId: Long?, selection: LogSelect
     val listState = rememberLazyListState()
     val textLayouts = remember { LogTextLayouts() }
     val columns = remember(state.visibleColumns) { LogColumn.entries.filter { it in state.visibleColumns } }
-    LaunchedEffect(state.visible.lastOrNull()?.id, state.follow, state.paused, state.filter, columns, selection.holdsFollow) {
-        if (columns.isNotEmpty() && state.follow && !state.paused && !selection.holdsFollow && state.visible.isNotEmpty()) listState.scrollToItem(state.visible.lastIndex)
+    val softWrap = state.effectiveSoftWrap
+    val horizontal = remember(state.selectedSerial, state.filter, columns, state.includeDateInTime, softWrap, state.visible.isEmpty()) { LogHorizontalScroll() }
+    LaunchedEffect(horizontal, state.visible) { horizontal.retain(state.visible) }
+    val density = LocalDensity.current
+    val paddingPx = with(density) { 32.dp.toPx() }
+    val textMeasurer = rememberTextMeasurer()
+    val characterWidth = with(density) { textMeasurer.measure("M", style = LogRecordStyle).getCursorRect(1).left.toDp() }
+    val scope = rememberCoroutineScope()
+    var viewportSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    LaunchedEffect(state.visible.lastOrNull()?.id, state.follow, state.paused, state.filter, columns, softWrap, selection.holdsFollow, viewportSize) {
+        if (columns.isNotEmpty() && state.follow && !state.paused && !selection.holdsFollow && state.visible.isNotEmpty()) {
+            listState.scrollToItem(state.visible.lastIndex)
+            listState.layoutInfo.visibleItemsInfo.lastOrNull()?.let { listState.scrollBy(it.size.toFloat()) }
+        }
     }
     Column(modifier.fillMaxWidth()) {
-        if (columns.isNotEmpty()) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 9.dp)) {
+        if (columns.isNotEmpty()) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
+            .drawWithContent { clipRect { translate(left = if (softWrap) 0f else -horizontal.offset) { this@drawWithContent.drawContent() } } }
+            .padding(horizontal = 16.dp, vertical = 9.dp)) {
             columns.forEach { column ->
                 Text(
                     if (column == LogColumn.LEVEL) "LVL" else column.label.uppercase(),
-                    columnModifier(column, state.includeDateInTime).testTag("column-header-${column.key}"),
+                    (if (column == LogColumn.MESSAGE) Modifier.weight(1f) else Modifier.width(characterWidth * (logColumnWidth(column, state.includeDateInTime) + 1)))
+                        .testTag("column-header-${column.key}"),
                     fontSize = 10.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -233,8 +266,14 @@ private fun LogTable(state: LogcatState, selectedId: Long?, selection: LogSelect
                 }
             }
         } else {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("log-list")
-                .logSelectionInput(listState, state.visible, selection, columns, state.includeDateInTime, textLayouts, onSelect, onRangeSelection, onCopy)) {
+            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth().testTag("log-list")
+                .onSizeChanged { viewportSize = it; horizontal.resize((it.width - paddingPx).coerceAtLeast(0f)) }
+                .scrollable(horizontal.scrollableState, Orientation.Horizontal, enabled = !softWrap, reverseDirection = true)
+                .semantics {
+                    horizontalScrollAxisRange = ScrollAxisRange({ horizontal.offset }, { horizontal.maximum })
+                    scrollBy { x, y -> scope.launch { if (!softWrap) horizontal.scrollBy(x); listState.scrollBy(y) }; true }
+                }
+                .logSelectionInput(listState, state.visible, selection, columns, state.includeDateInTime, softWrap, horizontal, textLayouts, onSelect, onRangeSelection, onCopy)) {
                 items(state.visible, key = { it.id }) { entry ->
                     val inRange = selection.range?.contains(entry.id) == true
                     val bg = when {
@@ -242,36 +281,20 @@ private fun LogTable(state: LogcatState, selectedId: Long?, selection: LogSelect
                         entry.id % 2L == 0L -> MaterialTheme.colorScheme.surfaceContainerLowest
                         else -> MaterialTheme.colorScheme.surface
                     }
-                    Row(Modifier.fillMaxWidth().background(bg).clickable { onSelect(entry.id) }
+                    Box(Modifier.fillMaxWidth().background(bg).clickable { onSelect(entry.id) }
                         .semantics { selected = inRange || selectedId == entry.id }
-                        .padding(horizontal = 16.dp, vertical = 5.dp).testTag("log-${entry.id}"), verticalAlignment = Alignment.Top) {
-                        columns.forEach { column ->
-                            val color = when (column) {
-                                LogColumn.LEVEL, LogColumn.TAG -> levelColor(entry.level)
-                                LogColumn.MESSAGE -> MaterialTheme.colorScheme.onSurface
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                            SelectableLogCell(
-                                entry, column, state.includeDateInTime, selection, textLayouts, color,
-                                columnModifier(column, state.includeDateInTime).padding(end = 8.dp),
-                            )
-                        }
+                        .padding(horizontal = 16.dp, vertical = 5.dp).testTag("log-${entry.id}")) {
+                        SelectableLogRecord(entry, columns, state.includeDateInTime, softWrap, selection, textLayouts, horizontal, Modifier.fillMaxWidth())
                     }
                 }
             }
+            if (!softWrap && horizontal.maximum > 0f) HorizontalScrollbar(horizontal,
+                Modifier.fillMaxWidth().height(12.dp).background(MaterialTheme.colorScheme.surfaceContainer).testTag("log-horizontal-scrollbar"),
+                style = LocalScrollbarStyle.current.copy(unhoverColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), hoverColor = MaterialTheme.colorScheme.primary))
         }
     }
 }
 
-/** Share widths between headers and cells so hidden columns leave no gaps. */
-private fun RowScope.columnModifier(column: LogColumn, includeDateInTime: Boolean): Modifier = when (column) {
-    LogColumn.TIME -> Modifier.width(if (includeDateInTime) 146.dp else 104.dp)
-    LogColumn.LEVEL -> Modifier.width(32.dp)
-    LogColumn.PID_TID -> Modifier.width(100.dp)
-    LogColumn.TAG -> Modifier.width(150.dp)
-    LogColumn.PACKAGE -> Modifier.width(180.dp)
-    LogColumn.MESSAGE -> Modifier.weight(1f)
-}
 
 internal fun LogEntry.columnText(column: LogColumn, includeDateInTime: Boolean): String = when (column) {
     LogColumn.TIME -> formatLogTimestamp(timestamp, includeDateInTime)
@@ -318,7 +341,7 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: (
                 Text("On your device", style = MaterialTheme.typography.titleMedium)
                 Text("Enable Developer options → USB debugging, connect your device, and accept its authorization prompt. Running emulators appear automatically. Already-connected wireless ADB devices work too.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Privacy & storage", style = MaterialTheme.typography.titleMedium)
-                Text("Your ADB path, explicitly saved filters, and column display settings are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Your ADB path, explicitly saved filters, and view settings are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

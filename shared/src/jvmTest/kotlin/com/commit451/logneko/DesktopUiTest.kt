@@ -94,10 +94,10 @@ class DesktopUiTest {
             compose.setContent { App(controller) }
             controller.configureAdb()
             compose.waitUntil { controller.state.value.visible.size == 1 }
-            compose.onNodeWithText("before clear").assertIsDisplayed()
+            compose.onNodeWithText("before clear", substring = true).assertIsDisplayed()
             compose.onNodeWithTag("clear-view").performClick()
             compose.waitUntil { controller.state.value.visible.isEmpty() && controller.state.value.retained == 0 }
-            compose.onNodeWithText("before clear").assertDoesNotExist()
+            compose.onNodeWithText("before clear", substring = true).assertDoesNotExist()
             compose.onNodeWithText("View cleared. Device logs were not changed.").assertDoesNotExist()
             compose.onNodeWithText("Dismiss").assertDoesNotExist()
         } finally { controller.close() }

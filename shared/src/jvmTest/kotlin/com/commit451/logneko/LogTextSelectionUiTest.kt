@@ -42,7 +42,7 @@ class LogTextSelectionUiTest {
                 }
                 override suspend fun clear(adb: String, serial: String) = Unit
             }
-            val controller = LogcatController(gateway)
+            val controller = LogcatController(gateway, initialSoftWrap = true)
             try {
                 controller.toggleFollow()
                 setContent { App(controller, onCopy = { clipboard.setContents(StringSelection(it), null) }) }
@@ -52,18 +52,18 @@ class LogTextSelectionUiTest {
             } finally { controller.close() }
         }
 
-    private fun cell(id: Int, column: LogColumn = LogColumn.MESSAGE) =
-        compose.onNodeWithTag("column-cell-${column.key}-$id", useUnmergedTree = true)
+    private fun cell(id: Int) = compose.onNodeWithTag("log-text-$id", useUnmergedTree = true)
 
-    private fun layout(id: Int, column: LogColumn = LogColumn.MESSAGE): TextLayoutResult {
+    private fun layout(id: Int): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
-        cell(id, column).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(results)) }
+        cell(id).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(results)) }
         return results.single()
     }
 
     private fun caret(id: Int, offset: Int, column: LogColumn = LogColumn.MESSAGE): Offset {
-        val cursor = layout(id, column).getCursorRect(offset)
-        val origin = cell(id, column).fetchSemanticsNode().positionInRoot
+        val layout = layout(id)
+        val cursor = layout.getCursorRect(layout.columnRange(column)!!.start + offset)
+        val origin = cell(id).fetchSemanticsNode().positionInRoot
         val list = compose.onNodeWithTag("log-list").fetchSemanticsNode().positionInRoot
         return origin + Offset(cursor.left, cursor.center.y) - list
     }
@@ -93,7 +93,8 @@ class LogTextSelectionUiTest {
         val start = message.indexOf("Synthetic")
         drag(caret(0, start + 9), caret(0, start))
         assertEquals("Synthetic", copy(Key.CtrlLeft))
-        cell(0).assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(start, start + 9)))
+        val base = layout(0).columnRange(LogColumn.MESSAGE)!!.start
+        cell(0).assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(base + start, base + start + 9)))
         val digit = message.indexOf('7')
         drag(caret(0, digit), caret(0, digit + 1))
         assertEquals("7", copy(), "One character must select even below the row-drag touch slop")
@@ -121,11 +122,14 @@ class LogTextSelectionUiTest {
             drag(caret(0, start), caret(0, end))
             assertEquals(json.substring(start, end), copy())
             val after = compose.onNodeWithTag("log-0").captureToImage().toAwtImage()
-
+            val base = layout(0).columnRange(LogColumn.MESSAGE)!!.start
+            val allowed = layout(0).getPathForRange(base + start, base + end).getBounds().translate(
+                cell(0).fetchSemanticsNode().positionInRoot - compose.onNodeWithTag("log-0").fetchSemanticsNode().positionInRoot)
             var changed = 0
             for (y in 0 until minOf(before.height, after.height)) for (x in 0 until before.width) {
                 if (before.getRGB(x, y) != after.getRGB(x, y)) {
-                    assertTrue(x > 500, "Highlight must not paint the entire record or metadata; first changed pixel ($x,$y), sizes ${before.width}x${before.height} -> ${after.width}x${after.height}")
+                    assertTrue(x >= allowed.left - 1 && x <= allowed.right + 1 && y >= allowed.top - 1 && y <= allowed.bottom + 1,
+                        "Only the measured selected glyph range may change; pixel ($x,$y), allowed $allowed")
                     changed++
                 }
             }
@@ -216,7 +220,7 @@ class LogTextSelectionUiTest {
         drag(caret(0, 9, LogColumn.TAG), caret(0, 13, LogColumn.TAG))
         assertEquals("Json", copy())
         drag(caret(0, 9, LogColumn.TAG), caret(0, 7))
-        assertEquals("Json\tsynthetic.example\t" + message.take(7), copy())
+        assertEquals("Json".padEnd(23 - 9 + 1) + "synthetic.example".padEnd(36) + message.take(7), copy())
     }
 
     @Test fun shiftClickExtendsTextSelectionAndSettingsRestoresIt() = withLogs {
@@ -229,7 +233,8 @@ class LogTextSelectionUiTest {
         assertEquals("Synthetic cat", copy())
         compose.onNodeWithTag("settings").performClick()
         compose.onNodeWithTag("close-settings").performClick()
-        cell(0).assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(start, start + 13)))
+        val base = layout(0).columnRange(LogColumn.MESSAGE)!!.start
+        cell(0).assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(base + start, base + start + 13)))
         compose.onNodeWithTag("copy-selection").performClick()
         assertEquals("Synthetic cat", clipboard.getData(DataFlavor.stringFlavor))
     }
@@ -261,10 +266,11 @@ class LogTextSelectionUiTest {
             compose.mainClock.autoAdvance = true
             compose.waitForIdle()
             val range = cell(0).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
-            assertEquals(startOffset, range.start)
-            assertTrue(range.end > text.indexOf("synthetic-line-30"))
+            val base = layout(0).columnRange(LogColumn.MESSAGE)!!.start
+            assertEquals(base + startOffset, range.start)
+            assertTrue(range.end > base + text.indexOf("synthetic-line-30"))
             assertTrue(caret(0, startOffset).y < 0, "Selection anchor actually scrolled offscreen")
-            assertEquals(text.substring(range.start, range.end), copy())
+            assertEquals(text.substring(range.start - base, range.end - base), copy())
         }
     }
 }
