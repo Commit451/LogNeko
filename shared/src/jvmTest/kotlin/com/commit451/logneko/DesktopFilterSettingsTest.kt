@@ -5,6 +5,7 @@ import java.util.prefs.Preferences
 import org.junit.Test
 import kotlin.test.*
 
+/** Legacy-format compatibility; preference writers are test-only migration fixtures. */
 class DesktopFilterSettingsTest {
     private fun withSettings(test: (Preferences, DesktopFilterSettings) -> Unit) {
         val node = Preferences.userRoot().node("com/commit451/logneko-tests/${UUID.randomUUID()}")
@@ -23,6 +24,63 @@ class DesktopFilterSettingsTest {
 
     private fun row(tag: String = "Network", pid: Int? = 451, message: String = "request failed", level: LogLevel = LogLevel.ERROR) =
         LogEntry(0, "time", pid, 452, level, tag, message)
+
+    @Test fun missingActivePreferencesUseUnfilteredDefaults() = withSettings { node, settings ->
+        assertEquals(LogFilter(), settings.activeFilter())
+        assertTrue(node.node("activeFilter").keys().isEmpty())
+        node.node("activeFilter").put("minimum", "INVALID")
+        node.node("activeFilter").put("matchCase", "INVALID")
+        assertEquals(LogFilter(), settings.activeFilter())
+    }
+
+    @Test fun completeActiveFilterRoundTripsWithoutRewritingSearchText() = withSettings { node, settings ->
+        val query = "  (package=:com.example.app | tag:\"日本語 🐈\") & message~:\"Error\\\\d+\" pid:451  "
+        for (minimum in LogLevel.entries) for (matchCase in listOf(false, true)) {
+            val filter = LogFilter(query, minimum, matchCase)
+            assertNull(filter.validation)
+            settings.saveActiveFilter(filter)
+            val reopened = DesktopFilterSettings(Preferences.userRoot().node(node.absolutePath()))
+            assertEquals(filter, reopened.activeFilter())
+        }
+    }
+
+    @Test fun incompleteRetiredAndOverBudgetQueriesRemainEditableInsteadOfBeingDropped() = withSettings { node, settings ->
+        for (query in listOf("tag:", "(tag:Network", "package:mine", "x".repeat(4097))) {
+            val filter = LogFilter(query, matchCase = true)
+            assertNotNull(filter.validation)
+            settings.saveActiveFilter(filter)
+            val restored = DesktopFilterSettings(Preferences.userRoot().node(node.absolutePath())).activeFilter()
+            assertEquals(filter, restored)
+            assertNotNull(restored.validation)
+            assertFalse(restored.matches(row()))
+        }
+    }
+
+    @Test fun activeChangesAndResetLeaveNamedFiltersAndOtherPreferencesUntouched() = withSettings { node, settings ->
+        val saved = SavedLogFilter("Preset", LogFilter("name:Preset tag:Network", matchCase = true))
+        node.put("adbPath", "/synthetic/adb")
+        DesktopViewSettings(node).saveSoftWrap(true)
+        settings.saveFilters(listOf(saved))
+        settings.saveActiveFilter(LogFilter("pid:451", LogLevel.ERROR, true))
+        settings.saveActiveFilter(LogFilter())
+        val reopened = DesktopFilterSettings(Preferences.userRoot().node(node.absolutePath()))
+        assertEquals(LogFilter(), reopened.activeFilter())
+        assertEquals(listOf(saved), reopened.savedFilters())
+        assertEquals("/synthetic/adb", node.get("adbPath", ""))
+        assertTrue(DesktopViewSettings(node).softWrap())
+        settings.saveActiveFilter(LogFilter("tag:Network"))
+        settings.saveFilters(emptyList())
+        assertEquals(LogFilter("tag:Network"), reopened.activeFilter())
+    }
+
+    @Test fun unrepresentableQueryFailsRatherThanTruncatingOrOverwritingThePriorFilter() = withSettings { _, settings ->
+        val previous = LogFilter("tag:Network", LogLevel.WARN, true)
+        settings.saveActiveFilter(previous)
+        assertFailsWith<IllegalArgumentException> {
+            settings.saveActiveFilter(LogFilter("x".repeat(Preferences.MAX_VALUE_LENGTH + 1)))
+        }
+        assertEquals(previous, settings.activeFilter())
+    }
 
     @Test fun legacyControlsBecomeVisibleQueryTermsWithoutBroadeningOrConditions() = withSettings { node, settings ->
         val query = "name:\"Legacy errors\" tag:Network message:failed tag:Database | message:fatal"

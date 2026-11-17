@@ -38,6 +38,7 @@ data class LogcatState(
     val softWrapForced: Boolean = false,
     val viewSettingsError: String? = null,
     val columnSettingsError: String? = null,
+    val filterSettingsError: String? = null,
     val visible: List<LogEntry> = emptyList(),
     val retained: Int = 0,
     val evicted: Long = 0,
@@ -62,7 +63,7 @@ class LogcatController(
     private val saveAdbOverride: (String) -> Unit = {},
     private val buffer: LogBuffer = LogBuffer(),
     initialSavedFilters: List<SavedLogFilter> = emptyList(),
-    private val saveFilters: (List<SavedLogFilter>) -> Unit = {},
+    private val saveFilters: suspend (List<SavedLogFilter>) -> Unit = {},
     private val clock: () -> Long = ::currentLogTimeMillis,
     initialVisibleColumns: Set<LogColumn> = LogColumn.defaults,
     private val saveVisibleColumns: (Set<LogColumn>) -> Unit = {},
@@ -70,9 +71,13 @@ class LogcatController(
     private val saveIncludeDateInTime: (Boolean) -> Unit = {},
     initialSoftWrap: Boolean = false,
     private val saveSoftWrap: (Boolean) -> Unit = {},
+    initialFilter: LogFilter = LogFilter(),
+    private val saveActiveFilter: suspend (LogFilter) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutableState = MutableStateFlow(LogcatState(
+        filter = initialFilter,
+        queryError = initialFilter.validation,
         savedFilters = initialSavedFilters.toList(),
         visibleColumns = initialVisibleColumns.toSet(),
         includeDateInTime = initialIncludeDateInTime,
@@ -80,6 +85,8 @@ class LogcatController(
     ))
     val state: StateFlow<LogcatState> = mutableState.asStateFlow()
     private val operations = Mutex()
+    private val filterSettingsWrites = Mutex()
+    private var filterEditGeneration = 0L
     private var streamJob: Job? = null
     private var discoveryJob: Job? = null
     private var filterJob: Job? = null
@@ -260,8 +267,26 @@ class LogcatController(
     }
 
     fun setFilter(filter: LogFilter) = scope.launch {
+        if (filter == state.value.filter && state.value.filterSettingsError == null) return@launch
+        val editGeneration = ++filterEditGeneration
         mutableState.update { it.copy(filter = filter, queryError = null) }
         publish()
+        // Accepted edits must finish in order, even when the window closes while
+        // DataStore is writing. closeAndJoin drains them before storage is closed.
+        withContext(NonCancellable) {
+            filterSettingsWrites.withLock {
+                try {
+                    saveActiveFilter(filter)
+                    if (editGeneration == filterEditGeneration) mutableState.update { it.copy(filterSettingsError = null) }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    // Keep local filtering usable without claiming the write succeeded.
+                    if (editGeneration == filterEditGeneration) mutableState.update {
+                        it.copy(filterSettingsError = "Could not remember filters for next launch: ${e.message ?: "Please try again."}")
+                    }
+                }
+            }
+        }
     }
 
     fun togglePause() = scope.launch {
@@ -393,22 +418,33 @@ class LogcatController(
         val filter = state.value.filter
         val name = filter.compiled.name ?: return@launch
         if (filter.validation != null || state.value.queryError != null) return@launch
-        try {
-            val next = state.value.savedFilters.filterNot { it.name == name } + SavedLogFilter(name, filter)
-            require(next.size <= 20) { "You can save 20 filters. Remove one before saving another." }
-            saveFilters(next)
-            mutableState.update { it.copy(savedFilters = next, error = null, notice = "Saved filter: $name") }
-        } catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not save this filter.") } }
+        withContext(NonCancellable) {
+            filterSettingsWrites.withLock {
+                try {
+                    val next = state.value.savedFilters.filterNot { it.name == name } + SavedLogFilter(name, filter)
+                    require(next.size <= 20) { "You can save 20 filters. Remove one before saving another." }
+                    saveFilters(next)
+                    mutableState.update { it.copy(savedFilters = next, error = null, notice = "Saved filter: $name") }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not save this filter.") } }
+            }
+        }
     }
 
     fun deleteSavedFilter(name: String) = scope.launch {
-        try {
-            val next = state.value.savedFilters.filterNot { it.name == name }
-            saveFilters(next)
-            mutableState.update { it.copy(savedFilters = next, error = null) }
-        } catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not remove this filter.") } }
+        withContext(NonCancellable) {
+            filterSettingsWrites.withLock {
+                try {
+                    val next = state.value.savedFilters.filterNot { it.name == name }
+                    saveFilters(next)
+                    mutableState.update { it.copy(savedFilters = next, error = null) }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not remove this filter.") } }
+            }
+        }
     }
 
     fun dismissMessage() = scope.launch { mutableState.update { it.copy(error = null, notice = null) } }
     fun close() { scope.cancel() }
+    suspend fun closeAndJoin() { close(); scope.coroutineContext.job.join() }
 }

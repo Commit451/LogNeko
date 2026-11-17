@@ -262,6 +262,44 @@ that is the explicitly selected emulator. This verifies the local app image;
 no new version, DMG, notarization, or published release was produced. Windows,
 Linux, native Cmd-Q, and uncatchable SIGKILL/Force Quit were not runtime-tested.
 
+## Active filters remembered between launches
+
+The DataStore active-filter changes passed **232 JVM/Compose tests with zero failures or
+errors**, with the **two opt-in live-device tests skipped**. The **51 Python
+release tests**, workflow lint, Git whitespace checks, Gradle `build`, and
+`:desktopApp:createDistributable` also passed.
+
+`ActiveFilterControllerTest` verifies restoration before the first capture, exact
+filter matching, ordered edits and Reset, invalid-query recovery, unchanged named
+presets, and save-failure/cancellation behavior. Delayed-write tests prove rapid
+edits stay ordered and close waits for pending saves without blocking filtering.
+`DataStoreFilterSettingsTest` closes and reopens real isolated DataStore files,
+covering exact text/Unicode, all options, malformed drafts, named presets, Flow
+updates, platform paths, read errors, and one-time migration without resurrecting
+reset/deleted values. Legacy Java Preferences writer fixtures exist only in tests;
+the production legacy adapter is read-only.
+
+`ActiveFilterUiTest` drives typing, autocomplete, Match case, preset selection,
+Reset, and failed-save recovery through the production Compose UI, then recreates
+it against new instances of a real file-backed DataStore. It explicitly verifies
+`package=:com.example.app ... age:30s`, rejects wrong-package/expired records, and
+checks that a later launch uses the new clock rather than a stored absolute cutoff.
+`FilterStartupUiTest` checks loading, read-error Retry, and finishing states without
+displaying an unfiltered console. Logs/devices are explicitly synthetic; the
+restored view is captured at `shared/build/reports/restored-filters.png`.
+`ActiveFilterRelaunchTest` additionally starts three separate JVMs to write,
+restore/reset, and verify empty defaults. Child JVMs halt without shutdown hooks,
+proving edits were committed to the `.preferences_pb` file rather than retained
+only in process memory. Named presets survive an active-filter Reset too.
+
+The local macOS app passed strict ad-hoc signature verification, bundled
+`--version` with an empty PATH and no JAVA_HOME, and the Finder-like packaged
+startup/window-close and SIGTERM smoke tests with isolated app-owned ADB servers.
+Both removed their helpers and preserved the pre-existing server. The bundle
+contains DataStore 1.3.0 and the new repository/owner, but no test-only writer or
+process driver. These smoke tests used `--no-device`; they do not establish
+live-device capture. No release or notarization was performed.
+
 ## Native package verification
 
 For a local macOS build, verify the actual DMG, mount it read-only, and check:

@@ -87,7 +87,53 @@ not messages mentioning an application ID; use `message:` explicitly when needed
 
 Add `name:"My filter"`, then click **Save** or press Enter after dismissing completion. The complete filter is saved: query and case setting. Saving the same name updates it. Use **Saved** to restore a filter or delete it. Up to 20 named filters can be stored. Legacy separate Tag/PID and minimum-level values are folded into visible query terms with explicit AND conditions; invalid or over-budget legacy queries stay editable rather than disappearing. Their original saved values remain intact until you repair and save or delete the filter.
 
-Only explicit saves persist queries. Logs remain in memory. Saved queries include any search text you enter, so do not save sensitive tokens or other secrets as query values.
+The **current filter is remembered automatically**, including the exact query text
+and **Match case**, and is restored before capture starts on the next launch.
+Typing, choosing a suggestion or a saved filter, and toggling Match case all update
+this remembered filter; no name or **Save** is required. **Reset** remembers an
+empty query with Match case off, without deleting named saved filters. Incomplete
+or invalid queries reopen unchanged with a validation error rather than silently
+becoming an unrestricted filter.
+
+Named filters remain separate reusable presets: editing or resetting the current
+filter does not change them unless you click **Save** again. Queries are stored
+locally and include any search text you enter, so avoid sensitive tokens or other
+secrets as query values. Logs remain in memory and are discarded on app exit.
+
+## Storage and restoration
+
+Both the active filter and named presets are stored in **AndroidX Preferences
+DataStore** (`androidx.datastore:datastore-preferences-core`). The shared repository
+exposes a Flow of saved settings and suspending, transactional writes. The desktop
+owns one DataStore per file and loads it asynchronously before creating the console
+or starting capture. Normal shutdown drains accepted writes before closing storage.
+
+The entire query is stored verbatim, not just selected keys. For example:
+
+```text
+package=:com.example.app tag:Network pid:451 level:WARN age:30s
+```
+
+All of those conditions return on the next launch, along with Match case. An
+`age:30s` condition is evaluated against the current host clock after reopening:
+it still means the last 30 seconds, not the original launch's cutoff. No log
+records, device metadata, absolute age cutoff, or paused snapshot are persisted.
+
+The file is:
+
+- macOS: `~/Library/Application Support/LogNeko/filters.preferences_pb`
+- Windows: `%APPDATA%\LogNeko\filters.preferences_pb` (fallback: `~/AppData/Roaming/LogNeko/filters.preferences_pb`)
+- Linux: `$XDG_CONFIG_HOME/logneko/filters.preferences_pb` (fallback: `~/.config/logneko/filters.preferences_pb`)
+
+Older filters under Java Preferences `com/commit451/logcat` are imported once.
+The import marker prevents Reset or deletion from resurrecting old filters on a
+later launch. The legacy copy is left read-only for downgrade safety; new edits
+are not written back to it. ADB path, column, and wrapping settings retain their
+existing storage and are not changed by this filter migration.
+
+Unreadable storage shows a Retry screen instead of silently replacing saved
+filters with defaults. A failed write shows a filter-storage error while the
+current in-memory query remains usable.
 
 ## Timestamp and identity details
 

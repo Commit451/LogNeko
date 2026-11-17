@@ -148,6 +148,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
             }
             if (state.filter.compiled.needsIdentity) state.metadataWarning?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             state.viewSettingsError?.let { Text(it, Modifier.padding(horizontal = 20.dp).testTag("view-settings-error"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            state.filterSettingsError?.let { Text(it, Modifier.padding(horizontal = 20.dp).testTag("filter-settings-error"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             if (state.softWrapForced) Text("Soft wrap is required while a visible line exceeds 100,000 characters.",
                 Modifier.padding(horizontal = 20.dp).testTag("soft-wrap-required"), style = MaterialTheme.typography.bodySmall)
             (state.error ?: state.notice)?.let { message ->
@@ -341,7 +342,7 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: (
                 Text("On your device", style = MaterialTheme.typography.titleMedium)
                 Text("Enable Developer options → USB debugging, connect your device, and accept its authorization prompt. Running emulators appear automatically. Already-connected wireless ADB devices work too.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Privacy & storage", style = MaterialTheme.typography.titleMedium)
-                Text("Your ADB path, explicitly saved filters, and view settings are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Your ADB path, current filter (including search text and Match case), named saved filters, and view settings are stored locally. Filters are remembered automatically between launches; Reset clears the remembered current filter without deleting named filters. Avoid entering secrets as query values. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

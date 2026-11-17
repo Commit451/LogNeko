@@ -94,6 +94,19 @@ text, not the selected logs.
 
 ## Filtering
 
+The current query and **Match case** choice are remembered automatically between
+launches and applied as soon as logs arrive. No named **Save** is needed. **Reset**
+also clears the remembered current filter, without deleting named saved filters.
+Search text is stored locally, so avoid entering secrets as query values. Captured
+logs still stay in memory only. Incomplete queries reopen unchanged with their
+validation error, ready to edit rather than silently showing unfiltered logs.
+
+Active and named filters use **AndroidX Preferences DataStore**. The whole query
+is retained, including package names, `age:30s`, tags, levels, and Boolean/regex
+expressions. Age stays relative to the current time after reopening. Existing
+Java Preferences filters are imported once; new filter writes go only to DataStore.
+See [filter storage](docs/FILTERS.md#storage-and-restoration) for file locations.
+
 Use the main **Filter query** bar for tags, process IDs, and log levels:
 
 - `tag:HttpClient` matches tags containing `HttpClient`.

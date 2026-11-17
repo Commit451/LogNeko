@@ -1,11 +1,21 @@
 package com.commit451.logneko
 
-import java.security.MessageDigest
 import java.util.prefs.Preferences
 
-/** Only explicit user settings and saved queries are persisted, never captured logs. */
-class DesktopFilterSettings(private val preferences: Preferences) {
+/** Read-only legacy importer. All new filter writes go to AndroidX DataStore. */
+internal class DesktopFilterSettings(internal val preferences: Preferences) {
+    fun activeFilter(): LogFilter {
+        if (!preferences.nodeExists("activeFilter")) return LogFilter()
+        val node = preferences.node("activeFilter")
+        return LogFilter(
+            search = node.get("query", ""),
+            minimum = LogLevel.entries.firstOrNull { it.name == node.get("minimum", "") } ?: LogLevel.VERBOSE,
+            matchCase = node.getBoolean("matchCase", false),
+        )
+    }
+
     fun savedFilters(): List<SavedLogFilter> {
+        if (!preferences.nodeExists("savedFilters")) return emptyList()
         val node = preferences.node("savedFilters")
         return node.childrenNames().mapNotNull { key ->
             val child = node.node(key)
@@ -48,28 +58,5 @@ class DesktopFilterSettings(private val preferences: Preferences) {
             // editable errors instead of silently losing those saved filters.
             SavedLogFilter(name, filter)
         }.sortedBy { it.name }.take(20)
-    }
-
-    fun saveFilters(filters: List<SavedLogFilter>) {
-        require(filters.size <= 20)
-        val pendingRepairs = savedFilters().filter { it.filter.validation != null }.associateBy { it.name }
-        filters.forEach { saved ->
-            require(saved.name.length <= 120)
-            require((saved.filter.validation == null && saved.filter.compiled.name == saved.name) || pendingRepairs[saved.name] == saved)
-        }
-        val node = preferences.node("savedFilters")
-        val keys = filters.associateBy { saved -> MessageDigest.getInstance("SHA-256").digest(saved.name.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) } }
-        node.childrenNames().filter { it !in keys }.forEach { node.node(it).removeNode() }
-        keys.forEach { (key, saved) ->
-            // Preserve the original preference fields until the user repairs the
-            // legacy query. Other saves/deletes must still work.
-            if (saved.filter.validation != null) return@forEach
-            node.node(key).apply {
-                put("name", saved.name); put("query", saved.filter.search)
-                remove("tag"); remove("pid")
-                put("minimum", saved.filter.minimum.name); putBoolean("matchCase", saved.filter.matchCase)
-            }
-        }
-        node.flush()
     }
 }
