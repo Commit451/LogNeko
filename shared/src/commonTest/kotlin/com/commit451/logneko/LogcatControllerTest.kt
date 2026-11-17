@@ -59,7 +59,10 @@ class LogcatControllerTest {
         val fake = FakeGateway(); val app = controller(fake)
         try {
             app.configureAdb(); runCurrent(); fake.emit("old pending row"); runCurrent()
-            app.clearView(); runCurrent(); fake.emit("fresh row"); flush()
+            app.clearView(); runCurrent()
+            assertTrue(app.state.value.visible.isEmpty())
+            assertNull(app.state.value.notice)
+            fake.emit("fresh row"); flush()
             assertTrue(fake.clears.isEmpty())
             assertEquals("fresh row", app.state.value.visible.single().message)
         } finally { app.close(); runCurrent() }
@@ -79,6 +82,7 @@ class LogcatControllerTest {
         try {
             app.configureAdb(); runCurrent(); fake.emit("before"); flush(); app.togglePause(); runCurrent()
             app.clearView(); runCurrent(); flush(); assertTrue(app.state.value.visible.isEmpty())
+            assertNull(app.state.value.notice)
             fake.emit("after"); flush(); assertTrue(app.state.value.visible.isEmpty())
             app.togglePause(); runCurrent(); assertEquals("after", app.state.value.visible.single().message)
         } finally { app.close(); runCurrent() }
