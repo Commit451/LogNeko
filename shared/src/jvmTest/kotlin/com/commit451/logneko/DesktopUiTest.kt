@@ -25,9 +25,12 @@ class DesktopUiTest {
             compose.onNodeWithText("LogNeko").assertExists()
             compose.onNodeWithText("v${AppVersion.NAME}").assertExists()
             compose.onNodeWithText("Bring your own ADB.").assertExists()
+            compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("setup").performClick()
             compose.onNodeWithTag("adb-path").assertExists()
             compose.onNodeWithTag("back").performClick()
+            compose.onNodeWithTag("settings-screen").assertIsDisplayed()
+            compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithTag("search").assertExists()
         } finally { controller.close() }
     }
@@ -38,10 +41,10 @@ class DesktopUiTest {
             compose.setContent { App(controller) }
             compose.onNodeWithTag("tag-filter").assertDoesNotExist()
             compose.onNodeWithTag("pid-filter").assertDoesNotExist()
-            compose.onNodeWithTag("search").performTextInput("connection tag:Network pid:451")
+            compose.onNodeWithTag("search").performTextInput("connection tag:Network pid:451 level:ERROR")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
-            compose.onNodeWithTag("level-E").performClick()
-            compose.waitUntil { controller.state.value.filter == LogFilter("connection tag:Network pid:451", LogLevel.ERROR) }
+            compose.onNodeWithTag("level-E").assertDoesNotExist()
+            compose.waitUntil { controller.state.value.filter == LogFilter("connection tag:Network pid:451 level:ERROR") }
             compose.onNodeWithTag("reset-filters").performClick()
             compose.waitUntil { !controller.state.value.filter.active }
             compose.onNodeWithTag("search").assertTextContains("")

@@ -4,34 +4,59 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun ColumnSettingsDialog(
+internal fun SettingsScreen(
     visibleColumns: Set<LogColumn>,
     includeDateInTime: Boolean,
     error: String?,
     onColumnVisible: (LogColumn, Boolean) -> Unit,
     onIncludeDateInTime: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
+    onSetup: () -> Unit,
+    onClose: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("column-settings"),
-        title = { Text("Settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Visible columns", style = MaterialTheme.typography.titleSmall)
+    Column(Modifier.fillMaxSize().testTag("settings-screen")) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IconButton(onClick = onClose, modifier = Modifier.testTag("close-settings")) {
+                Icon(Icons.Filled.Close, contentDescription = "Close settings")
+            }
+            Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        // Scroll across the full window, even in the margins of the readable content column.
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = 728.dp).fillMaxWidth().padding(24.dp)) {
+                Text("Connection", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Configure the Android SDK tools used to connect to your devices and emulators.",
+                    Modifier.padding(top = 8.dp, bottom = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = onSetup, modifier = Modifier.testTag("setup")) { Text("ADB setup") }
+                HorizontalDivider(Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Text("Visible columns", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Changes apply immediately and are saved on this computer.",
                     modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 LogColumn.entries.forEach { column ->
                     val checked = column in visibleColumns
@@ -70,9 +95,6 @@ internal fun ColumnSettingsDialog(
                     Text(it, Modifier.padding(top = 12.dp).testTag("column-settings-error"), color = MaterialTheme.colorScheme.error)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("close-settings")) { Text("Done") }
-        },
-    )
+        }
+    }
 }

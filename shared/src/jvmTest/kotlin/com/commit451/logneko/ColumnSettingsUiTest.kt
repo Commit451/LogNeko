@@ -35,7 +35,7 @@ class ColumnSettingsUiTest {
         compose.waitUntil(10_000) { controller.state.value.visible.size == 1 }
     }
 
-    private fun toggle(column: LogColumn) = compose.onNodeWithTag("column-toggle-${column.key}")
+    private fun toggle(column: LogColumn) = compose.onNodeWithTag("column-toggle-${column.key}").performScrollTo()
     private fun header(column: LogColumn) = compose.onNodeWithTag("column-header-${column.key}", useUnmergedTree = true)
     private fun cell(column: LogColumn) = compose.onNodeWithTag("column-cell-${column.key}-0", useUnmergedTree = true)
 
@@ -58,9 +58,8 @@ class ColumnSettingsUiTest {
             compose.setContent { App(controller) }
             start(controller)
             assertColumns(LogColumn.defaults)
-            val settingsBounds = compose.onNodeWithTag("settings").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-            val setupBounds = compose.onNodeWithTag("setup").fetchSemanticsNode().boundsInRoot
-            assertTrue(settingsBounds.left >= setupBounds.right, "Settings must be to the right of ADB setup")
+            compose.onNodeWithTag("settings").assertIsDisplayed()
+            compose.onNodeWithTag("setup").assertDoesNotExist()
             compose.onNodeWithContentDescription("Settings").performClick()
             LogColumn.entries.forEach { column ->
                 toggle(column).assertIsDisplayed().assertIsToggleable()
@@ -69,7 +68,7 @@ class ColumnSettingsUiTest {
             }
             val screenshot = File("build/reports/column-settings.png")
             screenshot.parentFile.mkdirs()
-            ImageIO.write(compose.onNodeWithTag("column-settings").captureToImage().toAwtImage(), "png", screenshot)
+            ImageIO.write(compose.onNodeWithTag("settings-screen").captureToImage().toAwtImage(), "png", screenshot)
 
             var expected = LogColumn.defaults
             LogColumn.entries.forEach { column ->
@@ -78,15 +77,19 @@ class ColumnSettingsUiTest {
                 expected = if (wasVisible) expected - column else expected + column
                 compose.waitUntil { controller.state.value.visibleColumns == expected }
                 if (wasVisible) toggle(column).assertIsOff() else toggle(column).assertIsOn()
-                // Check actual table headers and cells while the settings dialog stays open.
+                // Settings replaces the console; returning shows the updated table immediately.
+                compose.onNodeWithTag("close-settings").performClick()
                 assertColumns(expected)
+                compose.onNodeWithTag("settings").performClick()
                 toggle(column).performClick()
                 expected = LogColumn.defaults
                 compose.waitUntil { controller.state.value.visibleColumns == expected }
+                compose.onNodeWithTag("close-settings").performClick()
                 assertColumns(expected)
+                compose.onNodeWithTag("settings").performClick()
             }
             compose.onNodeWithTag("close-settings").performClick()
-            compose.onNodeWithTag("column-settings").assertDoesNotExist()
+            compose.onNodeWithTag("settings-screen").assertDoesNotExist()
         } finally { controller.close() }
     }
 
@@ -100,9 +103,11 @@ class ColumnSettingsUiTest {
             compose.onNodeWithTag("settings").performClick()
             toggle(LogColumn.TIME).performClick()
             compose.waitUntil { LogColumn.TIME !in controller.state.value.visibleColumns }
+            compose.onNodeWithTag("close-settings").performClick()
             val after = cell(LogColumn.MESSAGE).fetchSemanticsNode().boundsInRoot
             assertTrue(after.left < before.left)
             assertTrue(after.width > before.width)
+            compose.onNodeWithTag("settings").performClick()
             toggle(LogColumn.MESSAGE).performClick()
             compose.onNodeWithTag("close-settings").performClick()
             cell(LogColumn.MESSAGE).assertDoesNotExist()
@@ -131,15 +136,15 @@ class ColumnSettingsUiTest {
             includeDate.performClick()
             includeDate.assertIsOff()
             compose.waitUntil { !controller.state.value.includeDateInTime }
+            includeDate.assertTextContains("Example: 12:00:00.100")
+            val screenshot = File("build/reports/time-format-settings.png")
+            screenshot.parentFile.mkdirs()
+            ImageIO.write(compose.onNodeWithTag("settings-screen").captureToImage().toAwtImage(), "png", screenshot)
+            compose.onNodeWithTag("close-settings").performClick()
             cell(LogColumn.TIME).assertTextEquals("12:00:00.100")
             assertColumns(LogColumn.defaults)
             assertTrue(header(LogColumn.TIME).fetchSemanticsNode().boundsInRoot.width < datedTimeWidth)
             assertTrue(cell(LogColumn.MESSAGE).fetchSemanticsNode().boundsInRoot.width > datedMessageWidth)
-            includeDate.assertTextContains("Example: 12:00:00.100")
-            val screenshot = File("build/reports/time-format-settings.png")
-            screenshot.parentFile.mkdirs()
-            ImageIO.write(compose.onNodeWithTag("column-settings").captureToImage().toAwtImage(), "png", screenshot)
-            compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithTag("log-0").performClick()
             compose.onNodeWithTag("copy-log").performClick()
             assertEquals(row.asText(), copied)
@@ -149,6 +154,7 @@ class ColumnSettingsUiTest {
             compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("time-include-date").performClick()
             compose.onNodeWithTag("time-include-date").assertIsOn()
+            compose.onNodeWithTag("close-settings").performClick()
             cell(LogColumn.TIME).assertTextEquals(row.timestamp)
             assertEquals(datedTimeWidth, header(LogColumn.TIME).fetchSemanticsNode().boundsInRoot.width)
         } finally { controller.close() }
@@ -241,9 +247,10 @@ class ColumnSettingsUiTest {
             assertFalse(controller.state.value.includeDateInTime)
             toggle(LogColumn.TIME).performClick()
             compose.onNodeWithTag("time-include-date").assertIsEnabled().assertIsOff()
-            compose.onNodeWithTag("close-settings").performClick()
-            compose.onNodeWithTag("setup").performClick()
+            compose.onNodeWithTag("setup").performScrollTo().performClick()
             compose.onNodeWithTag("back").performClick()
+            compose.onNodeWithTag("settings-screen").assertIsDisplayed()
+            compose.onNodeWithTag("close-settings").performClick()
             assertColumns(expected)
             cell(LogColumn.TIME).assertTextEquals("12:00:00.100")
 
@@ -271,13 +278,16 @@ class ColumnSettingsUiTest {
             start(controller)
             compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("time-include-date").performClick()
-            compose.onNodeWithTag("column-settings-error").assertTextContains("Could not save column settings: Synthetic disk failure")
-            compose.onNodeWithTag("time-include-date").assertIsOn()
+            compose.onNodeWithTag("column-settings-error").performScrollTo().assertTextContains("Could not save column settings: Synthetic disk failure")
+            compose.onNodeWithTag("time-include-date").performScrollTo().assertIsOn()
+            compose.onNodeWithTag("close-settings").performClick()
             cell(LogColumn.TIME).assertTextEquals(row.timestamp)
+            compose.onNodeWithTag("settings").performClick()
             compose.runOnIdle { fail = false }
             compose.onNodeWithTag("time-include-date").performClick()
             compose.onNodeWithTag("time-include-date").assertIsOff()
             compose.onNodeWithTag("column-settings-error").assertDoesNotExist()
+            compose.onNodeWithTag("close-settings").performClick()
             cell(LogColumn.TIME).assertTextEquals("12:00:00.100")
         } finally { controller.close() }
     }
@@ -289,7 +299,7 @@ class ColumnSettingsUiTest {
             compose.setContent { App(controller) }
             compose.onNodeWithTag("settings").performClick()
             toggle(LogColumn.PID_TID).performClick()
-            compose.onNodeWithTag("column-settings-error").assertTextContains("Could not save column settings: Synthetic disk failure")
+            compose.onNodeWithTag("column-settings-error").performScrollTo().assertTextContains("Could not save column settings: Synthetic disk failure")
             toggle(LogColumn.PID_TID).assertIsOff()
             compose.runOnIdle { fail = false }
             toggle(LogColumn.PID_TID).performClick()

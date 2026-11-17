@@ -1,7 +1,10 @@
 package com.commit451.logneko
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import kotlinx.coroutines.runBlocking
@@ -35,26 +38,59 @@ class LiveAdbUiTest {
             compose.setContent { App(controller, onCopy = { copied = it }) }
             controller.start(adb)
             compose.waitUntil(20_000) { controller.state.value.devices.any { it.serial == serial && it.online } }
-            controller.selectDevice(serial)
+            compose.onNodeWithTag("device-selector").performClick()
+            compose.onNodeWithTag("device-$serial").performScrollTo().performClick()
             compose.waitUntil(10_000) { controller.state.value.selectedSerial == serial && controller.state.value.connection == Connection.LIVE }
             compose.onNodeWithTag("search").performTextInput(token)
             emit("i", "info"); emit("w", "warning"); emit("e", "error")
             compose.waitUntil(10_000) { controller.state.value.visible.size == 3 }
-            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke")
+            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke level:ERROR")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
-            compose.onNodeWithTag("level-E").performClick()
             compose.waitUntil(5_000) { controller.state.value.visible.size == 1 }
             assertEquals(LogLevel.ERROR, controller.state.value.visible.single().level)
             val pid = controller.state.value.visible.single().pid.toString()
-            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke pid:999999991")
+            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke pid:999999991 level:ERROR")
             compose.waitUntil(5_000) { controller.state.value.visible.isEmpty() }
             compose.onNodeWithText("No matching logs.").assertExists()
-            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke pid:$pid")
+            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke pid:$pid level:ERROR")
             compose.waitUntil(5_000) { controller.state.value.visible.size == 1 }
             compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
-            compose.onNodeWithTag("level-V").performClick()
             compose.waitUntil(5_000) { controller.state.value.visible.size == 3 }
+            // Exercise actual primary-mouse selection over real binary ADB records.
+            val selectedRows = controller.state.value.visible.toList()
+            val listBounds = compose.onNodeWithTag("log-list").fetchSemanticsNode().boundsInRoot
+            val firstBounds = compose.onNodeWithTag("log-${selectedRows.first().id}").fetchSemanticsNode().boundsInRoot
+            val lastBounds = compose.onNodeWithTag("log-${selectedRows.last().id}").fetchSemanticsNode().boundsInRoot
+            compose.onNodeWithTag("log-list").performMouseInput {
+                moveTo(Offset(8f, firstBounds.center.y - listBounds.top))
+                press()
+                moveTo(Offset(8f, lastBounds.center.y - listBounds.top), delayMillis = 100)
+                release()
+            }
+            compose.onNodeWithTag("log-detail").assertDoesNotExist()
+            selectedRows.forEach { compose.onNodeWithTag("log-${it.id}").assertIsSelected() }
+            compose.onNodeWithTag("log-list").performKeyInput {
+                keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft)
+            }
+            assertEquals(selectedRows.joinToString("\n") { it.asText() }, copied)
+            compose.onNodeWithTag("copy-selection").performClick()
+            assertEquals(selectedRows.joinToString("\n") { it.asText() }, copied)
+            val warning = selectedRows.first { it.message.endsWith("-warning") }
+            val warningCell = compose.onNodeWithTag("column-cell-message-${warning.id}", useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            warningCell.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+            val origin = warningCell.fetchSemanticsNode().positionInRoot - compose.onNodeWithTag("log-list").fetchSemanticsNode().positionInRoot
+            val from = layouts.single().getCursorRect(warning.message.indexOf("warning"))
+            val to = layouts.single().getCursorRect(warning.message.length)
+            compose.onNodeWithTag("log-list").performMouseInput {
+                moveTo(origin + Offset(from.left, from.center.y)); press()
+                moveTo(origin + Offset(to.left, to.center.y), delayMillis = 100); release()
+            }
+            compose.onNodeWithTag("log-list").performKeyInput {
+                keyDown(Key.CtrlLeft); pressKey(Key.C); keyUp(Key.CtrlLeft)
+            }
+            assertEquals("warning", copied, "Copy exactly the highlighted portion of a real captured log")
             val row = controller.state.value.visible.last()
             compose.onNodeWithTag("log-${row.id}").performClick()
             compose.onNodeWithTag("log-detail").assertTextContains("$token-error")
@@ -95,11 +131,13 @@ class LiveAdbUiTest {
             assertFalse(dump().contains(token), "Read back the real device to prove confirmed clear took effect")
             emit("i", "after-device-clear")
             compose.waitUntil(5_000) { controller.state.value.visible.any { it.message.endsWith("after-device-clear") } }
+            compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("setup").performClick()
             compose.onNodeWithText("ADB is ready").assertExists()
             compose.onNodeWithTag("back").performClick()
-            compose.onNodeWithTag("search").assertTextContains(token)
-            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, copy, pause/resume, local clear preserved device history, cancel preserved device history, confirmed clear read back empty, post-clear streaming, navigation.")
+            compose.onNodeWithTag("close-settings").performClick()
+            compose.onNodeWithTag("search").assertTextContains(token, substring = true)
+            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, whole-row and exact-substring mouse selection and copy, single-row inspection, pause/resume, local clear preserved device history, cancel preserved device history, confirmed clear read back empty, post-clear streaming, navigation.")
         } finally { controller.close() }
     }
 }

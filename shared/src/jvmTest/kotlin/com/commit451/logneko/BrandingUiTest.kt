@@ -47,11 +47,14 @@ class BrandingUiTest {
             screenshot.parentFile.mkdirs()
             ImageIO.write(compose.onRoot().captureToImage().toAwtImage(), "png", screenshot)
 
+            compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("setup").performClick()
             compose.onNodeWithText("Use the Android SDK you already have. LogNeko does not download tools, install anything on your device, or stop your ADB server.").assertExists()
             compose.onNodeWithTag("back").performClick()
+            compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithText("LogNeko").assertIsDisplayed()
             compose.onNodeWithTag("log-$selectedId").assertExists()
+            compose.onNodeWithTag("log-detail").assertTextContains("Synthetic fixture: request timed out")
         } finally { controller.close() }
     }
 }

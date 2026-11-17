@@ -28,16 +28,20 @@ class DesktopFilterSettings(private val preferences: Preferences) {
             val pid = if (legacyPid.isBlank()) null else {
                 legacyPid.toIntOrNull()?.takeIf { it >= 0 } ?: return@mapNotNull null
             }
-            val migratedQuery = if (tag.isEmpty() && pid == null) query else buildList {
+            val minimum = LogLevel.entries.firstOrNull { it.name == child.get("minimum", "VERBOSE") } ?: LogLevel.VERBOSE
+            val hasMinimum = minimum != LogLevel.VERBOSE && minimum != LogLevel.UNKNOWN
+            val migratedQuery = if (tag.isEmpty() && pid == null && !hasMinimum) query else buildList {
                 // Appending same-key terms with whitespace would OR them into the
                 // original query. These old controls were always additional ANDs.
                 if (query.isNotBlank()) add("($query)")
                 if (tag.isNotEmpty()) add("tag:${quoteQueryValue(tag)}")
                 if (pid != null) add("pid:$pid")
+                // The sidebar is gone: make every old severity restriction visible
+                // and editable in the query, without OR-ing it with existing levels.
+                if (hasMinimum) add("level:${minimum.name}")
             }.joinToString(" & ")
             val filter = LogFilter(
                 search = migratedQuery,
-                minimum = LogLevel.entries.firstOrNull { it.name == child.get("minimum", "VERBOSE") } ?: LogLevel.VERBOSE,
                 matchCase = matchCase,
             )
             // Keep retired aliases and over-budget combined legacy controls as

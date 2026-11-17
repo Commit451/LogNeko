@@ -77,6 +77,35 @@ class UnifiedFilterUiTest {
         } finally { app.close() }
     }
 
+    @Test fun legacySavedLevelIsVisibleEditableAndResavedWithoutHiddenConstraints() {
+        val node = Preferences.userRoot().node("com/commit451/logneko-tests/${UUID.randomUUID()}")
+        var app: LogcatController? = null
+        try {
+            val settings = DesktopFilterSettings(node)
+            settings.saveFilters(listOf(SavedLogFilter("Legacy", LogFilter("name:Legacy tag:Network", LogLevel.FATAL))))
+            val controller = LogcatController(gateway, initialSavedFilters = settings.savedFilters(), saveFilters = settings::saveFilters)
+            app = controller
+            compose.setContent { App(controller) }
+            start(controller)
+            compose.onNodeWithTag("saved-filters").performClick()
+            compose.onNodeWithTag("saved-Legacy").performClick()
+            compose.waitUntil { controller.state.value.visible.isEmpty() }
+            compose.onNodeWithTag("search").assertTextContains("(name:Legacy tag:Network) & level:FATAL")
+            assertEquals(LogLevel.VERBOSE, controller.state.value.filter.minimum)
+            compose.onNodeWithTag("search").performTextReplacement("name:Legacy tag:Network level:ERROR")
+            compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
+            compose.waitUntil { controller.state.value.visible.size == 2 }
+            compose.onNodeWithTag("save-filter").performClick()
+            compose.waitUntil { controller.state.value.savedFilters.single().filter.search == "name:Legacy tag:Network level:ERROR" }
+            assertEquals(controller.state.value.filter, settings.savedFilters().single().filter)
+            compose.onNodeWithTag("search").performTextReplacement("name:Legacy tag:Network")
+            compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
+            compose.onNodeWithTag("save-filter").performClick()
+            compose.waitUntil { settings.savedFilters().single().filter.search == "name:Legacy tag:Network" }
+            assertEquals(LogLevel.VERBOSE, settings.savedFilters().single().filter.minimum)
+        } finally { app?.close(); node.removeNode(); Preferences.userRoot().flush() }
+    }
+
     @Test fun legacySavedTagAndPidAreVisibleEditableAndResavedWithoutHiddenConstraints() {
         val node = Preferences.userRoot().node("com/commit451/logneko-tests/${UUID.randomUUID()}")
         var app: LogcatController? = null

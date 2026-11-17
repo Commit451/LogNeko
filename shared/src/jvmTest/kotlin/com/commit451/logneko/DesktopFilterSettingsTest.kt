@@ -29,8 +29,8 @@ class DesktopFilterSettingsTest {
         val original = seedLegacy(node, query, " Network ", "00451", matchCase = true)
         val saved = settings.savedFilters().single()
         assertEquals("Legacy errors", saved.name)
-        assertEquals("($query) & tag:Network & pid:451", saved.filter.search)
-        assertEquals(LogLevel.WARN, saved.filter.minimum)
+        assertEquals("($query) & tag:Network & pid:451 & level:WARN", saved.filter.search)
+        assertEquals(LogLevel.VERBOSE, saved.filter.minimum)
         assertTrue(saved.filter.matchCase)
         for (tag in listOf("Network", "NetworkWorker", "Database", "network", "Other")) {
             for (pid in listOf(451, 1451, 452, null)) {
@@ -73,10 +73,10 @@ class DesktopFilterSettingsTest {
             Triple("", "0", " & pid:0"),
         )) {
             seedLegacy(node, "name:Legacy", tag, pid)
-            assertEquals("(name:Legacy)$suffix", settings.savedFilters().single().filter.search)
+            assertEquals("(name:Legacy)$suffix & level:WARN", settings.savedFilters().single().filter.search)
         }
         seedLegacy(node, "name:Legacy", "  ", "  ")
-        assertEquals("name:Legacy", settings.savedFilters().single().filter.search)
+        assertEquals("(name:Legacy) & level:WARN", settings.savedFilters().single().filter.search)
     }
 
     @Test fun overBudgetMigrationRemainsRecoverableAcrossOtherSavesAndDeletion() = withSettings { node, settings ->
@@ -85,7 +85,7 @@ class DesktopFilterSettingsTest {
         val migrated = settings.savedFilters().single()
         assertEquals("Legacy", migrated.name)
         assertNotNull(migrated.filter.validation)
-        assertEquals("($query) & tag:Network & pid:451", migrated.filter.search)
+        assertEquals("($query) & tag:Network & pid:451 & level:WARN", migrated.filter.search)
         assertFalse(migrated.filter.matches(row()))
         val other = SavedLogFilter("Other", LogFilter("name:Other pid:999"))
         settings.saveFilters(listOf(migrated, other))
@@ -104,11 +104,44 @@ class DesktopFilterSettingsTest {
         seedLegacy(node, query, "Network", "451")
         val migrated = settings.savedFilters().single()
         assertNotNull(migrated.filter.validation)
-        assertEquals("($query) & tag:Network & pid:451", migrated.filter.search)
+        assertEquals("($query) & tag:Network & pid:451 & level:WARN", migrated.filter.search)
         settings.saveFilters(listOf(migrated))
         assertEquals(listOf(migrated), settings.savedFilters())
         settings.saveFilters(emptyList())
         assertTrue(settings.savedFilters().isEmpty())
+    }
+
+    @Test fun minimumOnlyMigrationPreservesEverySeverityAndBooleanCombination() = withSettings { node, settings ->
+        for (minimum in LogLevel.entries) {
+            val original = LogFilter("name:Legacy (level:DEBUG message:failed | level:ERROR tag:Database)", minimum, true)
+            settings.saveFilters(listOf(SavedLogFilter("Legacy", original)))
+            val migrated = settings.savedFilters().single()
+            assertEquals(LogLevel.VERBOSE, migrated.filter.minimum)
+            assertTrue(migrated.filter.matchCase)
+            assertNull(migrated.filter.validation)
+            val hasMinimum = minimum != LogLevel.VERBOSE && minimum != LogLevel.UNKNOWN
+            assertEquals(if (hasMinimum) "(${original.search}) & level:${minimum.name}" else original.search, migrated.filter.search)
+            for (level in LogLevel.entries) for (tag in listOf("Network", "Database")) for (message in listOf("failed", "other")) {
+                val entry = row(tag = tag, level = level, message = message)
+                assertEquals(original.matches(entry), migrated.filter.matches(entry), "$minimum / $level / $tag / $message")
+            }
+            settings.saveFilters(listOf(migrated))
+            assertEquals(listOf(migrated), settings.savedFilters())
+        }
+    }
+
+    @Test fun minimumOnlyOverBudgetMigrationRetainsOriginalDataUntilExplicitRepair() = withSettings { node, settings ->
+        val query = "name:Legacy " + "x".repeat(4096 - "name:Legacy ".length)
+        seedLegacy(node, query, "", "")
+        val migrated = settings.savedFilters().single()
+        assertEquals("($query) & level:WARN", migrated.filter.search)
+        assertNotNull(migrated.filter.validation)
+        val other = SavedLogFilter("Other", LogFilter("name:Other level:INFO"))
+        settings.saveFilters(listOf(migrated, other))
+        assertEquals(listOf(migrated, other), settings.savedFilters())
+        val repaired = migrated.copy(filter = LogFilter("name:Legacy level:WARN"))
+        settings.saveFilters(listOf(repaired))
+        assertEquals(listOf(repaired), settings.savedFilters())
     }
 
     @Test fun invalidLegacyPidsNeverTurnIntoUnrestrictedQueries() = withSettings { node, settings ->

@@ -96,6 +96,7 @@ class QueryUiTest {
             compose.onNodeWithTag("search").performTextInput(query)
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.onNodeWithTag("configure-mine").assertDoesNotExist()
+            compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("setup").performClick()
             compose.onNodeWithTag("adb-path").assertIsDisplayed()
             compose.onNodeWithText("My packages").assertDoesNotExist()
@@ -105,6 +106,7 @@ class QueryUiTest {
             screenshot.parentFile.mkdirs()
             ImageIO.write(compose.onRoot().captureToImage().toAwtImage(), "png", screenshot)
             compose.onNodeWithTag("back").performClick()
+            compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithTag("search").assertTextContains(query)
             compose.waitUntil { app.state.value.visible.size == 1 }
         } finally { app.close() }

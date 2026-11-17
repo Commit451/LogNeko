@@ -37,7 +37,40 @@ The identity regression tests check native names, icons, Kotlin packages/source 
 
 ![LogNeko rendered by the production Compose UI with explicitly synthetic test data](logneko.png)
 
-`BrandingUiTest` renders the actual app composables, asserts the LogNeko brand, exercises row selection and Copy, opens ADB setup, and returns to the console. The image is captured from the test rendering at `shared/build/reports/logneko.png`; the device and records are explicitly synthetic fixtures, not a real-device capture or an external native-window screenshot. `QueryUiTest` similarly produces the filter-completion screenshot.
+`BrandingUiTest` renders the actual app composables, asserts the LogNeko brand, exercises row selection and Copy, opens Settings → ADB setup, and returns to the console with the selected detail intact. The image is captured from the test rendering at `shared/build/reports/logneko.png`; the device and records are explicitly synthetic fixtures, not a real-device capture or an external native-window screenshot. `QueryUiTest` similarly produces the filter-completion screenshot.
+
+## Full-window settings and compact console
+
+The compact-layout changes passed **144 JVM/Compose tests with zero failures,
+errors, or skips**, including both opt-in live suites against a separately launched
+read-only disposable emulator. The fixture app was removed after verification.
+The **46 Python release tests**, workflow lint, Git whitespace checks, full Gradle
+`build`, and `:desktopApp:createDistributable` also passed.
+
+`ConsoleLayoutUiTest` renders at the minimum supported 1060 × 640 window size and
+checks that Settings fills the window, the X stays at the top-left, setup returns
+to Settings, and all column switches remain accessible. It verifies that the
+device selector sits immediately above the filter bar, the table spans the window
+and reaches its bottom, and the old sidebar/footer are absent. Device tests cover
+duplicate model names distinguished by serial, offline/unauthorized entries,
+keyboard selection, Escape/outside dismissal, empty lists, refresh-in-progress,
+disconnect/reconnect, and missing-ADB onboarding. Capture continues while Settings
+is open; filtering, Pause, Follow, and selected-row details survive navigation.
+
+`DesktopFilterSettingsTest` and `UnifiedFilterUiTest` verify that saved sidebar
+minimum levels become visible query terms with the same AND semantics, including
+existing OR expressions, every severity, resaving, and over-budget repair.
+
+Rendered captures are `shared/build/reports/console-minimum-size.png`,
+`settings-minimum-size.png`, and `device-dropdown.png`. These layout captures use
+explicitly synthetic data; `live-logcat.png` and `typed-filters-live.png` instead
+use actual log records generated on the disposable emulator.
+
+The rebuilt local macOS app passed strict ad-hoc signature verification and the
+packaged smoke test: Finder-like environment, bundled Java, SDK discovery, live
+Logcat child creation, and owned-child cleanup on exit. Its `--version` command
+also ran with an empty PATH and JAVA_HOME unset. This verifies the local app image,
+not a new DMG, notarization, or published release.
 
 ## Column settings verification
 
@@ -47,7 +80,7 @@ It verifies the default-hidden PID / TID column, immediate header/cell changes
 and alignment, reclaimed message width, unchanged filtering/details/Copy,
 all-columns-hidden recovery, continued capture and Follow, settings navigation
 and app recreation with real local preferences, and visible save-error recovery.
-The dialog capture is written to `shared/build/reports/column-settings.png`.
+The full-screen settings capture is written to `shared/build/reports/column-settings.png`.
 
 The Time column's **Include date** switch is tested in both directions, including
 time-only header/cell alignment and reclaimed width, full-date Copy, disabled
@@ -65,6 +98,64 @@ existing ADB path, My packages, and saved filters.
 
 These tests run as part of the same `:shared:jvmTest` lifecycle above and do not
 require or modify an Android device.
+
+## Character and multi-row drag selection
+
+The selection changes passed **165 JVM/Compose tests with zero failures, errors,
+or skips**, including both opt-in live-device suites on a separately launched
+read-only disposable emulator. The **46 Python release tests**, workflow lint,
+full Gradle `build`, and `:desktopApp:createDistributable` also passed.
+
+`LogSelectionUiTest` contains ten real mouse/keyboard UI regressions covering:
+
+- Downward and upward drag highlights, chronological Copy, and complete multiline
+  records even when fields are hidden or time is abbreviated.
+- Ordinary clicks and under-slop movement still opening details, while horizontal
+  or multi-row drags do not; Shift-click range extension and Escape/Deselect.
+- Held edge scrolling in both directions, copying rows recycled out of the lazy
+  viewport, and Cmd/Ctrl+A selecting all filtered records rather than all capture.
+- Cmd/Ctrl+C and the Copy button, with exact readback from an isolated AWT clipboard;
+  search-field shortcuts remain isolated from the log selection.
+- Selection restoration through Settings, column changes, live arrivals without
+  viewport jumps or selection growth, Follow resumption, filter/clear reset, and
+  bounded-buffer endpoint eviction without selecting replacement rows.
+
+The original implementation failed the new drag-highlight regression before the
+change. `shared/build/reports/drag-selection.png` is a rendered production-UI
+capture at 1060px width using explicitly synthetic fixture logs; it is not a native
+window capture or evidence of real-device data. `LiveAdbUiTest` separately drags
+over real ADB-generated records and verifies complete multi-row keyboard/button
+Copy before exercising the existing single-row detail path. Whole-record mouse
+tests start in the left gutter; dragging glyphs instead selects exact text.
+
+`LogTextSelectionUiTest` adds eleven character-selection regressions using actual
+mouse drags at Compose's glyph/caret coordinates, with exact clipboard readback:
+
+- A substring inside JSON, reverse selection, and a single character below the
+  ordinary row-drag movement threshold.
+- Multiline JSON with original indentation/newlines, and a distant middle section
+  of a large soft-wrapped JSON blob without injecting visual-wrap newlines.
+- Japanese text, emoji, combining marks, metadata substrings, and cross-column
+  selection that includes only displayed fields.
+- Partial first/last messages across logs, including edge scrolling that recycles
+  the original anchor out of the lazy viewport, and scrolling within one oversized
+  multiline record.
+- Shift-click extension, Settings restoration, and safe invalidation after
+  column/time presentation changes.
+
+The whole-row-only implementation failed the JSON-substring regression before
+the correction. A before/after pixel check with identical mouse-hover state proves
+that only the selected text range is highlighted, not its metadata or whole row.
+`shared/build/reports/json-text-selection.png` shows that production UI at the
+minimum 1060 × 640 size with explicitly synthetic JSON. The live ADB suite also
+selects and copies just `warning` from an actual captured log message, excluding
+the rest of the message and its metadata.
+
+The rebuilt local macOS app passed strict ad-hoc signature validation, bundled
+`--version` with no PATH/JAVA_HOME, and the packaged-app smoke test: Finder-like
+environment, bundled Java, existing SDK discovery, live Logcat reader creation,
+and owned-reader cleanup on exit. This is a verified local app image, not a newly
+published or notarized release.
 
 ## Native package verification
 

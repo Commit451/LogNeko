@@ -19,7 +19,7 @@ class RetiredPackageSettingsTest {
         }
     }
 
-    @Test fun retiredQueriesRemainEditableWithoutChangesToTheirTextOrOptions() = withSettings { node, settings ->
+    @Test fun retiredQueriesRemainEditableWithTheirTextAndOptionsPreservedInQuery() = withSettings { node, settings ->
         for (query in listOf(
             "name:Legacy package:mine",
             "-package:mine name:Legacy",
@@ -29,8 +29,8 @@ class RetiredPackageSettingsTest {
             val child = seed(node, query)
             val saved = settings.savedFilters().single()
             assertEquals("Legacy", saved.name)
-            assertEquals(query, saved.filter.search)
-            assertEquals(LogLevel.WARN, saved.filter.minimum)
+            assertEquals("($query) & level:WARN", saved.filter.search)
+            assertEquals(LogLevel.VERBOSE, saved.filter.minimum)
             assertTrue(saved.filter.matchCase)
             assertEquals(REMOVED_PACKAGE_ALIAS_MESSAGE, saved.filter.validation)
             assertEquals(query, child.get("query", ""))
@@ -47,7 +47,7 @@ class RetiredPackageSettingsTest {
         node.put("myPackages", "com.example.app")
         node.put("adbPath", "keep-this-path")
         val legacy = settings.savedFilters().single()
-        assertEquals("($raw) & tag:Network & pid:451", legacy.filter.search)
+        assertEquals("($raw) & tag:Network & pid:451 & level:WARN", legacy.filter.search)
         assertEquals(REMOVED_PACKAGE_ALIAS_MESSAGE, legacy.filter.validation)
         val other = SavedLogFilter("Other", LogFilter("name:Other package=:com.other"))
         settings.saveFilters(listOf(legacy, other))
@@ -77,7 +77,7 @@ class RetiredPackageSettingsTest {
         )) {
             seed(node, query)
             val saved = settings.savedFilters().single()
-            assertEquals(query, saved.filter.search)
+            assertEquals("($query) & level:WARN", saved.filter.search)
             assertNull(saved.filter.validation)
             settings.saveFilters(listOf(saved))
             assertEquals(listOf(saved), settings.savedFilters())

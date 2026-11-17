@@ -60,7 +60,7 @@ String fields (`line`, `message`, `package`, `process`, `tag`) accept:
 
 Literal matching is case-insensitive unless **Match case** is enabled. Log-level names remain case-insensitive. Single or double quotes support spaces; escape embedded quotes with a backslash. Unknown colon-containing words, such as URLs, remain ordinary text searches.
 
-Use the main query for both `tag:` and `pid:`; there are no separate Tag/PID fields. The sidebar minimum-level control is an additional AND constraint. **Reset** clears the query, minimum level, and Match case setting.
+Use the main query for `tag:`, `pid:`, and `level:`; there are no separate Tag/PID fields or sidebar severity controls. **Reset** clears the query and Match case setting. Older saved minimum levels appear as explicit `& level:...` query terms, so every restriction remains visible and editable.
 
 Malformed/incomplete expressions show a validation error rather than silently becoming a different filter. Queries are limited to 4,096 characters and regex patterns to 1,024. Regex matching has a bounded evaluation budget to prevent pathological patterns from hanging the viewer; an over-budget pattern produces a visible error asking you to simplify it. Java regex features such as lookaround are supported.
 
@@ -85,7 +85,7 @@ not messages mentioning an application ID; use `message:` explicitly when needed
 
 ## Named saved filters
 
-Add `name:"My filter"`, then click **Save** or press Enter after dismissing completion. The complete filter is saved: query, sidebar minimum level, and case setting. Saving the same name updates it. Use **Saved** to restore a filter or delete it. Up to 20 named filters can be stored. Legacy separate Tag/PID values are folded into visible query terms with explicit AND conditions; invalid or over-budget legacy queries stay editable rather than disappearing.
+Add `name:"My filter"`, then click **Save** or press Enter after dismissing completion. The complete filter is saved: query and case setting. Saving the same name updates it. Use **Saved** to restore a filter or delete it. Up to 20 named filters can be stored. Legacy separate Tag/PID and minimum-level values are folded into visible query terms with explicit AND conditions; invalid or over-budget legacy queries stay editable rather than disappearing. Their original saved values remain intact until you repair and save or delete the filter.
 
 Only explicit saves persist queries. Logs remain in memory. Saved queries include any search text you enter, so do not save sensitive tokens or other secrets as query values.
 

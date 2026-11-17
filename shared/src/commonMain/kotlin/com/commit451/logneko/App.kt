@@ -18,12 +18,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavBackStack
@@ -37,6 +36,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 private sealed interface Route : NavKey {
     @Serializable data object Console : Route
+    @Serializable data object Settings : Route
     @Serializable data object Setup : Route
 }
 
@@ -53,7 +53,18 @@ fun App(controller: LogcatController, onCopy: (String) -> Unit = {}) {
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator()),
                 entryProvider = entryProvider {
                     entry<Route.Console> {
-                        ConsoleScreen(state, controller, onSetup = { stack.add(Route.Setup) }, onCopy = onCopy)
+                        ConsoleScreen(state, controller, onSetup = { stack.add(Route.Setup) }, onSettings = { stack.add(Route.Settings) }, onCopy = onCopy)
+                    }
+                    entry<Route.Settings> {
+                        SettingsScreen(
+                            visibleColumns = state.visibleColumns,
+                            includeDateInTime = state.includeDateInTime,
+                            error = state.columnSettingsError,
+                            onColumnVisible = { column, visible -> controller.setColumnVisible(column, visible) },
+                            onIncludeDateInTime = { controller.setIncludeDateInTime(it) },
+                            onSetup = { stack.add(Route.Setup) },
+                            onClose = back,
+                        )
                     }
                     entry<Route.Setup> { SetupScreen(state, controller::configureAdb, back) }
                 },
@@ -63,14 +74,16 @@ fun App(controller: LogcatController, onCopy: (String) -> Unit = {}) {
 }
 
 @Composable
-internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onSetup: () -> Unit, onCopy: (String) -> Unit) {
+internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onSetup: () -> Unit, onSettings: () -> Unit, onCopy: (String) -> Unit) {
     var clearTarget by remember { mutableStateOf<AdbDevice?>(null) }
-    var selectedId by remember { mutableStateOf<Long?>(null) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var selectedId by rememberSaveable(state.selectedSerial) { mutableStateOf<Long?>(null) }
+    val selection = rememberSaveable(state.selectedSerial, state.filter, state.visibleColumns.isEmpty(), saver = LogSelectionState.Saver) { LogSelectionState() }
+    val selectedRows = selection.range?.entriesIn(state.visible).orEmpty()
+    val inspect: (Long) -> Unit = { selection.inspect(it); selectedId = it }
     val searchFocus = remember { FocusRequester() }
     val selected = state.visible.firstOrNull { it.id == selectedId }
 
-    Column(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+    Column(Modifier.fillMaxSize().testTag("console").onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && (event.isMetaPressed || event.isCtrlPressed)) {
             when (event.key) {
                 Key.F -> { searchFocus.requestFocus(); true }
@@ -80,75 +93,65 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
             }
         } else false
     }) {
-        Header(onSetup, onSettings = { showSettings = true })
+        Header(onSettings)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.weight(1f)) {
-            Sidebar(state, controller)
-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Log stream", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(if (state.paused) "Paused view · still capturing" else connectionLabel(state.connection), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    OutlinedButton(onClick = { controller.togglePause() }, enabled = state.selectedSerial != null, modifier = Modifier.testTag("pause")) {
-                        Icon(
-                            imageVector = if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                            contentDescription = null, // The adjacent label names the action.
-                            modifier = Modifier.size(ButtonDefaults.IconSize).testTag(if (state.paused) "resume-icon" else "pause-icon"),
-                        )
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(if (state.paused) "Resume" else "Pause")
-                    }
-                    FilterChip(selected = state.follow, onClick = { controller.toggleFollow() }, label = { Text("Follow") })
-                    OutlinedButton(onClick = { controller.clearView() }, modifier = Modifier.testTag("clear-view")) { Text("Clear view") }
-                    TextButton(onClick = { clearTarget = state.selectedDevice }, enabled = state.selectedDevice?.online == true && !state.clearing, modifier = Modifier.testTag("clear-device")) { Text(if (state.clearing) "Clearing…" else "Clear device") }
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    DeviceSelector(state, onSelect = { controller.selectDevice(it) }, onRefresh = { controller.refresh() })
+                    Text(
+                        if (state.paused) "Paused view · still capturing" else connectionLabel(state.connection),
+                        modifier = Modifier.padding(top = 4.dp).testTag("connection-status"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { FilterQueryField(state, controller, searchFocus) }
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(selected = state.filter.matchCase, onClick = { controller.setFilter(state.filter.copy(matchCase = !state.filter.matchCase)) }, label = { Text("Match case") })
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { controller.saveCurrentFilter() }, enabled = state.filter.compiled.name != null && state.filter.validation == null && state.queryError == null, modifier = Modifier.testTag("save-filter")) { Text("Save") }
-                    SavedFiltersMenu(state, controller)
-                    TextButton(onClick = { controller.setFilter(LogFilter()) }, enabled = state.filter.active, modifier = Modifier.testTag("reset-filters")) { Text("Reset") }
+                OutlinedButton(onClick = { controller.togglePause() }, enabled = state.selectedSerial != null, modifier = Modifier.testTag("pause")) {
+                    Icon(
+                        imageVector = if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                        contentDescription = null, // The adjacent label names the action.
+                        modifier = Modifier.size(ButtonDefaults.IconSize).testTag(if (state.paused) "resume-icon" else "pause-icon"),
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(if (state.paused) "Resume" else "Pause")
                 }
-                if (state.filter.compiled.needsIdentity) state.metadataWarning?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                (state.error ?: state.notice)?.let { message ->
-                    Row(Modifier.fillMaxWidth().background(if (state.error != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(message, Modifier.weight(1f).padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (state.error != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface)
-                        TextButton(onClick = { controller.dismissMessage() }) { Text("Dismiss") }
-                    }
+                FilterChip(selected = state.follow, onClick = { controller.toggleFollow() }, label = { Text("Follow") })
+                OutlinedButton(onClick = { controller.clearView() }, modifier = Modifier.testTag("clear-view")) { Text("Clear view") }
+                TextButton(onClick = { clearTarget = state.selectedDevice }, enabled = state.selectedDevice?.online == true && !state.clearing, modifier = Modifier.testTag("clear-device")) { Text(if (state.clearing) "Clearing…" else "Clear device") }
+            }
+            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { FilterQueryField(state, controller, searchFocus) }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = state.filter.matchCase, onClick = { controller.setFilter(state.filter.copy(matchCase = !state.filter.matchCase)) }, label = { Text("Match case") })
+                if (selectedRows.isNotEmpty() && selection.textRange?.collapsed != true) {
+                    Text(if (selection.textRange != null) "Text selected" else "${selectedRows.size} selected", fontSize = 11.sp, modifier = Modifier.testTag("selection-count"))
+                    TextButton(onClick = { selection.copyText(state.visible).takeIf { it.isNotEmpty() }?.let(onCopy) }, modifier = Modifier.testTag("copy-selection")) { Text("Copy") }
+                    TextButton(onClick = { selection.clear() }, modifier = Modifier.testTag("clear-selection")) { Text("Deselect") }
                 }
-                LogTable(state, selectedId, onSelect = { selectedId = it }, onSetup, onSettings = { showSettings = true }, modifier = Modifier.weight(1f))
-                if (selected != null) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 18.dp, vertical = 8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${selected.level.label.uppercase()}  /  ${selected.tag}  /  PID ${selected.pid ?: "—"}", Modifier.weight(1f), fontFamily = Mono, fontSize = 11.sp, color = levelColor(selected.level))
-                            TextButton(onClick = { onCopy(selected.asText()) }, modifier = Modifier.testTag("copy-log")) { Text("Copy") }
-                            TextButton(onClick = { selectedId = null }) { Text("Close") }
-                        }
-                        Text("Package: ${selected.packageName ?: "unknown"}\nProcess: ${selected.processName ?: "unknown"}   ·   UID: ${selected.uid ?: "—"}", Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("log-identity"), fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        SelectionContainer { Text(selected.message, Modifier.fillMaxWidth().heightIn(max = 130.dp).verticalScroll(rememberScrollState()).testTag("log-detail"), fontFamily = Mono, fontSize = 12.sp) }
-                    }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { controller.saveCurrentFilter() }, enabled = state.filter.compiled.name != null && state.filter.validation == null && state.queryError == null, modifier = Modifier.testTag("save-filter")) { Text("Save") }
+                SavedFiltersMenu(state, controller)
+                TextButton(onClick = { controller.setFilter(LogFilter()) }, enabled = state.filter.active, modifier = Modifier.testTag("reset-filters")) { Text("Reset") }
+            }
+            if (state.filter.compiled.needsIdentity) state.metadataWarning?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            (state.error ?: state.notice)?.let { message ->
+                Row(Modifier.fillMaxWidth().background(if (state.error != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message, Modifier.weight(1f).padding(vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (state.error != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface)
+                    TextButton(onClick = { controller.dismissMessage() }) { Text("Dismiss") }
                 }
+            }
+            LogTable(state, selectedId, selection, onSelect = inspect, onRangeSelection = { selectedId = null }, onCopy, onSetup, onSettings, modifier = Modifier.weight(1f))
+            if (selected != null) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${state.visible.size} shown  /  ${state.retained} buffered${if (state.evicted > 0) "  /  ${state.evicted} rotated" else ""}", fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("log-count"))
-                    Text("LOCAL ONLY  ·  ${if (state.paused) "VIEW PAUSED" else "MAIN + SYSTEM + CRASH"}", fontSize = 10.sp, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 18.dp, vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${selected.level.label.uppercase()}  /  ${selected.tag}  /  PID ${selected.pid ?: "—"}", Modifier.weight(1f), fontFamily = Mono, fontSize = 11.sp, color = levelColor(selected.level))
+                        TextButton(onClick = { onCopy(selected.asText()) }, modifier = Modifier.testTag("copy-log")) { Text("Copy") }
+                        TextButton(onClick = { selectedId = null }) { Text("Close") }
+                    }
+                    Text("Package: ${selected.packageName ?: "unknown"}\nProcess: ${selected.processName ?: "unknown"}   ·   UID: ${selected.uid ?: "—"}", Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("log-identity"), fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SelectionContainer { Text(selected.message, Modifier.fillMaxWidth().heightIn(max = 130.dp).verticalScroll(rememberScrollState()).testTag("log-detail"), fontFamily = Mono, fontSize = 12.sp) }
                 }
             }
         }
-    }
-    if (showSettings) {
-        ColumnSettingsDialog(
-            visibleColumns = state.visibleColumns,
-            includeDateInTime = state.includeDateInTime,
-            error = state.columnSettingsError,
-            onColumnVisible = { column, visible -> controller.setColumnVisible(column, visible) },
-            onIncludeDateInTime = { controller.setIncludeDateInTime(it) },
-            onDismiss = { showSettings = false },
-        )
     }
     clearTarget?.let { target ->
         AlertDialog(
@@ -162,7 +165,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
 }
 
 @Composable
-private fun Header(onSetup: () -> Unit, onSettings: () -> Unit) {
+private fun Header(onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
             Text(">_", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), fontFamily = Mono, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -175,7 +178,6 @@ private fun Header(onSetup: () -> Unit, onSettings: () -> Unit) {
             Text("A LITTLE LESS NOISE.", fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text("⌘ / Ctrl  F search   K clear   P pause", fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = onSetup, modifier = Modifier.testTag("setup")) { Text("ADB setup") }
         IconButton(onClick = onSettings, modifier = Modifier.testTag("settings")) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings")
         }
@@ -183,55 +185,15 @@ private fun Header(onSetup: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun Sidebar(state: LogcatState, controller: LogcatController) {
-    Column(Modifier.width(206.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(14.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            SectionLabel("DEVICES")
-            TextButton(onClick = { controller.refresh() }, enabled = !state.scanning, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Refresh", fontSize = 11.sp) }
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (state.devices.isEmpty()) {
-                Text(if (state.adbPath == null) "Set up ADB to connect." else "No devices found.\nConnect a device or start an emulator.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 12.dp))
-            }
-            state.devices.forEach { device ->
-                val selected = state.selectedSerial == device.serial
-                Surface(onClick = { controller.selectDevice(device.serial) }, enabled = device.online, color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).testTag("device-${device.serial}")) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(device.displayName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                        Text(device.serial, fontFamily = Mono, fontSize = 10.sp, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${if (device.online) "●" else "○"}  ${device.statusLabel}", fontSize = 10.sp, color = if (device.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-            Spacer(Modifier.height(20.dp))
-            SectionLabel("MINIMUM LEVEL")
-            Spacer(Modifier.height(10.dp))
-            LogLevel.entries.filter { it != LogLevel.UNKNOWN }.forEach { level ->
-                val selected = state.filter.minimum == level
-                Surface(onClick = { controller.setFilter(state.filter.copy(minimum = level)) }, shape = RoundedCornerShape(8.dp), color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("level-${level.letter}")) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(level.letter, Modifier.width(26.dp), fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = levelColor(level))
-                        Text(if (level == LogLevel.VERBOSE) "All levels" else "${level.label} and up", fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Spacer(Modifier.height(14.dp))
-        Text("YOUR LOGS STAY HERE", fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.primary)
-        Text("50,000 rows · 16M text cap\nIn memory. Never uploaded.", Modifier.padding(top = 6.dp), fontSize = 11.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
 private fun SectionLabel(text: String) { Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @Composable
-private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> Unit, onSetup: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+private fun LogTable(state: LogcatState, selectedId: Long?, selection: LogSelectionState, onSelect: (Long) -> Unit, onRangeSelection: () -> Unit, onCopy: (String) -> Unit, onSetup: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val listState = rememberLazyListState()
+    val textLayouts = remember { LogTextLayouts() }
     val columns = remember(state.visibleColumns) { LogColumn.entries.filter { it in state.visibleColumns } }
-    LaunchedEffect(state.visible.lastOrNull()?.id, state.follow, state.paused, state.filter, columns) {
-        if (columns.isNotEmpty() && state.follow && !state.paused && state.visible.isNotEmpty()) listState.scrollToItem(state.visible.lastIndex)
+    LaunchedEffect(state.visible.lastOrNull()?.id, state.follow, state.paused, state.filter, columns, selection.holdsFollow) {
+        if (columns.isNotEmpty() && state.follow && !state.paused && !selection.holdsFollow && state.visible.isNotEmpty()) listState.scrollToItem(state.visible.lastIndex)
     }
     Column(modifier.fillMaxWidth()) {
         if (columns.isNotEmpty()) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 9.dp)) {
@@ -263,7 +225,7 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
                         state.connection == Connection.ERROR -> "Couldn't read logs." to "Check the error above, then refresh the device list."
                         state.filter.active -> "No matching logs." to "Try a broader search, a different level, or reset your filters."
                         state.paused -> "View paused." to "Resume to see logs arriving in the background."
-                        else -> "Listening for logs…" to "New device logs will appear here. Click a row to inspect and copy it."
+                        else -> "Listening for logs…" to "Drag over text to copy any section with ⌘C / Ctrl+C. Drag in the left margin for whole logs, or click a row to inspect."
                     }
                     Text(title, style = MaterialTheme.typography.titleLarge)
                     Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -271,25 +233,27 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
                 }
             }
         } else {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("log-list")) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("log-list")
+                .logSelectionInput(listState, state.visible, selection, columns, state.includeDateInTime, textLayouts, onSelect, onRangeSelection, onCopy)) {
                 items(state.visible, key = { it.id }) { entry ->
+                    val inRange = selection.range?.contains(entry.id) == true
                     val bg = when {
-                        selectedId == entry.id -> MaterialTheme.colorScheme.primaryContainer
+                        (inRange && selection.textRange == null) || selectedId == entry.id -> MaterialTheme.colorScheme.primaryContainer
                         entry.id % 2L == 0L -> MaterialTheme.colorScheme.surfaceContainerLowest
                         else -> MaterialTheme.colorScheme.surface
                     }
-                    Row(Modifier.fillMaxWidth().background(bg).clickable { onSelect(entry.id) }.padding(horizontal = 16.dp, vertical = 5.dp).testTag("log-${entry.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().background(bg).clickable { onSelect(entry.id) }
+                        .semantics { selected = inRange || selectedId == entry.id }
+                        .padding(horizontal = 16.dp, vertical = 5.dp).testTag("log-${entry.id}"), verticalAlignment = Alignment.Top) {
                         columns.forEach { column ->
                             val color = when (column) {
                                 LogColumn.LEVEL, LogColumn.TAG -> levelColor(entry.level)
                                 LogColumn.MESSAGE -> MaterialTheme.colorScheme.onSurface
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
-                            Text(
-                                entry.columnText(column, state.includeDateInTime),
-                                columnModifier(column, state.includeDateInTime).padding(end = 8.dp).testTag("column-cell-${column.key}-${entry.id}"),
-                                fontFamily = Mono, fontSize = if (column == LogColumn.MESSAGE) 12.sp else 11.sp,
-                                color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            SelectableLogCell(
+                                entry, column, state.includeDateInTime, selection, textLayouts, color,
+                                columnModifier(column, state.includeDateInTime).padding(end = 8.dp),
                             )
                         }
                     }
@@ -309,7 +273,7 @@ private fun RowScope.columnModifier(column: LogColumn, includeDateInTime: Boolea
     LogColumn.MESSAGE -> Modifier.weight(1f)
 }
 
-private fun LogEntry.columnText(column: LogColumn, includeDateInTime: Boolean): String = when (column) {
+internal fun LogEntry.columnText(column: LogColumn, includeDateInTime: Boolean): String = when (column) {
     LogColumn.TIME -> formatLogTimestamp(timestamp, includeDateInTime)
     LogColumn.LEVEL -> level.letter
     LogColumn.PID_TID -> "${pid ?: "—"} / ${tid ?: "—"}"
@@ -331,7 +295,7 @@ private fun connectionLabel(connection: Connection): String = when (connection) 
 private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: () -> Unit) {
     var path by remember { mutableStateOf(state.adbPath.orEmpty()) }
     Column(Modifier.fillMaxSize().padding(28.dp)) {
-        TextButton(onClick = onBack, modifier = Modifier.testTag("back")) { Text("← Back to logs") }
+        TextButton(onClick = onBack, modifier = Modifier.testTag("back")) { Text("← Back") }
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 SectionLabel("LOCAL TOOLS, ZERO CLOUD")
