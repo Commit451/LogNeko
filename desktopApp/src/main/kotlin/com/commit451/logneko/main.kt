@@ -12,6 +12,8 @@ import java.awt.datatransfer.StringSelection
 import java.util.prefs.Preferences
 
 fun main(args: Array<String>) {
+    // Match Compose's system theme before AWT initializes; macOS otherwise defaults to light chrome.
+    System.setProperty("apple.awt.application.appearance", "system")
     if (args.contentEquals(arrayOf("--version"))) {
         println("LogNeko ${AppVersion.NAME}")
         return
