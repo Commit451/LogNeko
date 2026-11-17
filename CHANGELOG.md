@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.8
+
+- Automatically remember the active filter query and Match case between launches, without requiring a named Save.
+- Preserve the complete query, including package names, `age:30s`, tags, levels, exclusions, and regex/Boolean expressions. Age remains relative to the current time after reopening.
+- Store active filters and named presets with AndroidX Preferences DataStore, importing existing filters once without resetting unrelated settings.
+- Restore filters before capture starts, remember Reset without deleting named presets, and finish pending asynchronous saves on normal shutdown.
+- Keep unfinished queries editable and show storage failures instead of silently falling back to unrestricted logs. Captured logs remain memory-only.
+- Apply severity colors to log messages and detail text, with readable palettes in both light and dark themes.
+- Use the LogNeko icon for the mounted macOS installer volume instead of Java's mascot.
+
 ## 0.0.7
 
 - Stop leaving an automatically started ADB server running after LogNeko closes, which can make macOS report background activity for the app.
