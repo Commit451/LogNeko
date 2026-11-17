@@ -123,16 +123,14 @@ internal fun SelectableLogRecord(
         layouts.register(record)
         onDispose { layouts.unregister(record) }
     }
-    val messageColor = MaterialTheme.colorScheme.onSurface
     val metadataColor = MaterialTheme.colorScheme.onSurfaceVariant
     val priorityColor = levelColor(entry.level)
-    val styled = remember(formatted, messageColor, metadataColor, priorityColor) {
+    val styled = remember(formatted, metadataColor, priorityColor) {
         buildAnnotatedString {
             append(formatted.text)
             formatted.fields.forEach { (column, range) ->
                 val color = when (column) {
-                    LogColumn.LEVEL, LogColumn.TAG -> priorityColor
-                    LogColumn.MESSAGE -> messageColor
+                    LogColumn.LEVEL, LogColumn.TAG, LogColumn.MESSAGE -> priorityColor
                     else -> metadataColor
                 }
                 addStyle(SpanStyle(color = color), range.start, range.end)
@@ -183,7 +181,7 @@ internal fun SelectableLogRecord(
             .semantics { this[LogLayoutScaleKey] = layoutScale; if (range != null) textSelectionRange = range }
             .testTag("log-text-${entry.id}"),
         style = displayStyle,
-        color = messageColor, softWrap = softWrap, maxLines = Int.MAX_VALUE, overflow = TextOverflow.Visible,
+        color = priorityColor, softWrap = softWrap, maxLines = Int.MAX_VALUE, overflow = TextOverflow.Visible,
         onTextLayout = {
             record.layout = it
             if (!softWrap) horizontal.measured(entry.id, it.multiParagraph.width * layoutScale)

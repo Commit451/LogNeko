@@ -37,12 +37,16 @@ fun LogcatTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun levelColor(level: LogLevel): Color = when (level) {
-    LogLevel.VERBOSE, LogLevel.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
-    LogLevel.DEBUG -> if (isSystemInDarkTheme()) Color(0xFF9BBDF4) else Color(0xFF315F9D)
-    LogLevel.INFO -> MaterialTheme.colorScheme.primary
-    LogLevel.WARN -> if (isSystemInDarkTheme()) Color(0xFFF0C575) else Color(0xFF906000)
-    LogLevel.ERROR, LogLevel.FATAL -> MaterialTheme.colorScheme.error
+internal fun levelColor(level: LogLevel): Color {
+    val dark = isSystemInDarkTheme()
+    // Keep severity hues independent of the app's green accent, with darker text on light surfaces.
+    return when (level) {
+        LogLevel.VERBOSE, LogLevel.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
+        LogLevel.DEBUG -> if (dark) Color(0xFF9BBDF4) else Color(0xFF315F9D)
+        LogLevel.INFO -> if (dark) Color(0xFFF6D76B) else Color(0xFF7A5900)
+        LogLevel.WARN -> if (dark) Color(0xFFF0A45D) else Color(0xFF984800)
+        LogLevel.ERROR, LogLevel.FATAL -> if (dark) Color(0xFFFF9691) else Color(0xFFCD0000)
+    }
 }
 
 internal val Mono = FontFamily.Monospace

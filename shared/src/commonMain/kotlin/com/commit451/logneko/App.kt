@@ -166,7 +166,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
                         TextButton(onClick = { selectedId = null }) { Text("Close") }
                     }
                     Text("Package: ${selected.packageName ?: "unknown"}\nProcess: ${selected.processName ?: "unknown"}   ·   UID: ${selected.uid ?: "—"}", Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("log-identity"), fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SelectionContainer { Text(selected.message, Modifier.fillMaxWidth().heightIn(max = 130.dp).verticalScroll(rememberScrollState()).testTag("log-detail"), fontFamily = Mono, fontSize = 12.sp) }
+                    SelectionContainer { Text(selected.message, Modifier.fillMaxWidth().heightIn(max = 130.dp).verticalScroll(rememberScrollState()).testTag("log-detail"), fontFamily = Mono, fontSize = 12.sp, color = levelColor(selected.level)) }
                 }
             }
         }
