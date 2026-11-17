@@ -37,7 +37,6 @@ data class LogcatState(
     val notice: String? = null,
     val queryError: String? = null,
     val metadataWarning: String? = null,
-    val myPackages: Set<String> = emptySet(),
     val savedFilters: List<SavedLogFilter> = emptyList(),
     val availablePackages: List<String> = emptyList(),
     val availableProcesses: List<String> = emptyList(),
@@ -53,9 +52,7 @@ class LogcatController(
     private val filterDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val saveAdbOverride: (String) -> Unit = {},
     private val buffer: LogBuffer = LogBuffer(),
-    initialMyPackages: Set<String> = emptySet(),
     initialSavedFilters: List<SavedLogFilter> = emptyList(),
-    private val saveMyPackages: (Set<String>) -> Unit = {},
     private val saveFilters: (List<SavedLogFilter>) -> Unit = {},
     private val clock: () -> Long = ::currentLogTimeMillis,
     initialVisibleColumns: Set<LogColumn> = LogColumn.defaults,
@@ -65,7 +62,6 @@ class LogcatController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutableState = MutableStateFlow(LogcatState(
-        myPackages = initialMyPackages.toSet(),
         savedFilters = initialSavedFilters.toList(),
         visibleColumns = initialVisibleColumns.toSet(),
         includeDateInTime = initialIncludeDateInTime,
@@ -330,7 +326,7 @@ class LogcatController(
         if (captureChanged && filterJob?.isActive == true) { pendingRender = true; return }
         val snapshot = frozenRows ?: buffer.snapshot()
         val filter = state.value.filter
-        val context = FilterContext(frozenAtMillis ?: clock(), state.value.myPackages)
+        val context = FilterContext(frozenAtMillis ?: clock())
         val generation = ++filterGeneration
         pendingRender = false
         filterJob?.cancel()
@@ -356,17 +352,6 @@ class LogcatController(
                 }
             }
         }
-    }
-
-    fun configureMyPackages(text: String) = scope.launch {
-        try {
-            val packages = text.split(Regex("[,\\s]+")).filter(String::isNotBlank).toSet()
-            require(packages.size <= 20) { "Configure at most 20 application IDs." }
-            require(packages.all { it.length <= 255 && Regex("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*").matches(it) }) { "Enter application IDs separated by commas or newlines, without wildcards." }
-            saveMyPackages(packages)
-            mutableState.update { it.copy(myPackages = packages, error = null, notice = "My packages saved.") }
-            publish()
-        } catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not save My packages.") } }
     }
 
     fun saveCurrentFilter() = scope.launch {

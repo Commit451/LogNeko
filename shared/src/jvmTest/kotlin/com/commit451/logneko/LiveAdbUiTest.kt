@@ -1,6 +1,7 @@
 package com.commit451.logneko
 
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import kotlinx.coroutines.runBlocking
@@ -39,17 +40,19 @@ class LiveAdbUiTest {
             compose.onNodeWithTag("search").performTextInput(token)
             emit("i", "info"); emit("w", "warning"); emit("e", "error")
             compose.waitUntil(10_000) { controller.state.value.visible.size == 3 }
-            compose.onNodeWithTag("tag-filter").performTextInput("LogcatSmoke")
+            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke")
+            compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.onNodeWithTag("level-E").performClick()
             compose.waitUntil(5_000) { controller.state.value.visible.size == 1 }
             assertEquals(LogLevel.ERROR, controller.state.value.visible.single().level)
             val pid = controller.state.value.visible.single().pid.toString()
-            compose.onNodeWithTag("pid-filter").performTextInput("999999991")
+            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke pid:999999991")
             compose.waitUntil(5_000) { controller.state.value.visible.isEmpty() }
             compose.onNodeWithText("No matching logs.").assertExists()
-            compose.onNodeWithTag("pid-filter").performTextReplacement(pid)
+            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke pid:$pid")
             compose.waitUntil(5_000) { controller.state.value.visible.size == 1 }
-            compose.onNodeWithTag("pid-filter").performTextClearance()
+            compose.onNodeWithTag("search").performTextReplacement("$token tag:LogcatSmoke")
+            compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.onNodeWithTag("level-V").performClick()
             compose.waitUntil(5_000) { controller.state.value.visible.size == 3 }
             val row = controller.state.value.visible.last()

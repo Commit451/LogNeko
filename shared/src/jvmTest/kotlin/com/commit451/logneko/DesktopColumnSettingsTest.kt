@@ -55,16 +55,14 @@ class DesktopColumnSettingsTest {
         assertFalse(DesktopColumnSettings(node).includeDateInTime())
     }
 
-    @Test fun columnWritesPreserveAdbPackagesAndSavedFilters() = withPreferences { node ->
+    @Test fun columnWritesPreserveAdbAndSavedFilters() = withPreferences { node ->
         node.put("adbPath", "/synthetic-fixture/adb")
         val filters = DesktopFilterSettings(node)
         val query = SavedLogFilter("Synthetic filter", LogFilter(search = "name:\"Synthetic filter\" tag:Synthetic"))
-        filters.saveMyPackages(setOf("com.example.synthetic"))
         filters.saveFilters(listOf(query))
         DesktopColumnSettings(node).saveVisibleColumns(setOf(LogColumn.MESSAGE))
         DesktopColumnSettings(node).saveIncludeDateInTime(false)
         assertEquals("/synthetic-fixture/adb", node.get("adbPath", ""))
-        assertEquals(setOf("com.example.synthetic"), filters.myPackages())
         assertEquals(listOf(query), filters.savedFilters())
         assertEquals(setOf(LogColumn.MESSAGE), DesktopColumnSettings(node).visibleColumns())
     }

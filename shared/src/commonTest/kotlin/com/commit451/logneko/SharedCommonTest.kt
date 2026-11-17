@@ -32,7 +32,7 @@ class LogModelsTest {
         assertFalse(LogFilter(search = ".*").matches(entry()))
     }
     @Test fun filtersCombineWithAnd() {
-        val filter = LogFilter(search = "finished", tag = "http", pid = "451", minimum = LogLevel.INFO)
+        val filter = LogFilter(search = "finished tag:http pid:451", minimum = LogLevel.INFO)
         assertTrue(filter.matches(entry()))
         assertFalse(filter.matches(entry(pid = 999)))
         assertFalse(filter.matches(entry(level = LogLevel.DEBUG)))
@@ -45,12 +45,12 @@ class LogModelsTest {
     }
     @Test fun invalidPidIsExplicitAndCannotMatch() {
         for (pid in listOf("abc", "-1", "99999999999999999999")) {
-            assertNotNull(LogFilter(pid = pid).validation)
-            assertFalse(LogFilter(pid = pid).matches(entry()))
+            assertNotNull(LogFilter(search = "pid:$pid").validation)
+            assertFalse(LogFilter(search = "pid:$pid").matches(entry()))
         }
-        assertNull(LogFilter(pid = "0").validation)
+        assertNull(LogFilter(search = "pid:0").validation)
     }
-    @Test fun blankFiltersAreInactive() { assertFalse(LogFilter(search = " ", tag = " ").active); assertTrue(LogFilter(minimum = LogLevel.ERROR).active) }
+    @Test fun blankFiltersAreInactive() { assertFalse(LogFilter(search = " ").active); assertTrue(LogFilter(minimum = LogLevel.ERROR).active) }
     @Test fun rowBufferRotatesOldestAndClearResetsCounts() {
         val buffer = LogBuffer(maxEntries = 2)
         repeat(3) { buffer.add(entry(id = it.toLong())) }

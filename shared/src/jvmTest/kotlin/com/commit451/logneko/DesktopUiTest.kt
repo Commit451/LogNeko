@@ -1,6 +1,7 @@
 package com.commit451.logneko
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.emptyFlow
@@ -35,11 +36,12 @@ class DesktopUiTest {
         val controller = LogcatController(unusedGateway)
         try {
             compose.setContent { App(controller) }
-            compose.onNodeWithTag("search").performTextInput("connection")
-            compose.onNodeWithTag("tag-filter").performTextInput("Network")
-            compose.onNodeWithTag("pid-filter").performTextInput("451")
+            compose.onNodeWithTag("tag-filter").assertDoesNotExist()
+            compose.onNodeWithTag("pid-filter").assertDoesNotExist()
+            compose.onNodeWithTag("search").performTextInput("connection tag:Network pid:451")
+            compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.onNodeWithTag("level-E").performClick()
-            compose.waitUntil { controller.state.value.filter == LogFilter("connection", "Network", "451", LogLevel.ERROR) }
+            compose.waitUntil { controller.state.value.filter == LogFilter("connection tag:Network pid:451", LogLevel.ERROR) }
             compose.onNodeWithTag("reset-filters").performClick()
             compose.waitUntil { !controller.state.value.filter.active }
             compose.onNodeWithTag("search").assertTextContains("")

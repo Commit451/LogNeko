@@ -74,7 +74,7 @@ internal fun FilterQueryField(state: LogcatState, controller: LogcatController, 
                     else false
                 }.testTag("search"),
             label = { Text("Filter query") },
-            placeholder = { Text("package:com.example level:WARN   ·   Ctrl+Space for suggestions", fontSize = 12.sp) },
+            placeholder = { Text("tag:HttpClient pid:1234 level:WARN   ·   Ctrl+Space for suggestions", fontSize = 12.sp) },
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono),
             leadingIcon = {
                 IconButton(onClick = { focusRequester.requestFocus(); offer = true; selected = 0 }, modifier = Modifier.testTag("query-suggestions")) {

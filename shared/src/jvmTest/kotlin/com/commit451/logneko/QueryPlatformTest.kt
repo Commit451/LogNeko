@@ -53,15 +53,12 @@ class QueryPlatformTest {
             node.put("adbPath", "keep-this-path")
             val settings = DesktopFilterSettings(node)
             val name = "Errors / 日本語"
-            val filter = LogFilter(search = "name:${quoteQueryValue(name)} package:mine", tag = "Network", pid = "451", minimum = LogLevel.ERROR, matchCase = true)
-            settings.saveMyPackages(setOf("com.example.app", "com.example.app.debug"))
+            val filter = LogFilter(search = "name:${quoteQueryValue(name)} package:com.example.app tag:Network pid:451", minimum = LogLevel.ERROR, matchCase = true)
             settings.saveFilters(listOf(SavedLogFilter(name, filter)))
             val restored = DesktopFilterSettings(Preferences.userRoot().node(node.absolutePath()))
-            assertEquals(setOf("com.example.app", "com.example.app.debug"), restored.myPackages())
             assertEquals(listOf(SavedLogFilter(name, filter)), restored.savedFilters())
             restored.saveFilters(emptyList()); assertTrue(restored.savedFilters().isEmpty())
             assertEquals("keep-this-path", node.get("adbPath", ""))
-            assertEquals(setOf("com.example.app", "com.example.app.debug"), restored.myPackages())
         } finally { node.removeNode(); Preferences.userRoot().flush() }
     }
 }

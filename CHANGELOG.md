@@ -1,10 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.0.4
 
 - Rename the app, repository, package/bundle ID, native launchers, icons, test fixture, and release tooling to **LogNeko** / `com.commit451.logneko`.
 - Reuse the existing Apple signing and notarization credentials and preserve saved ADB/filter settings.
 - Keep published releases and Git history unchanged; the new name applies to future builds.
+- Add persistent column visibility and date/time display settings.
+- Consolidate Tag and PID filtering into the main query bar, including exact `pid:` matches, exclusions, autocomplete, and inline validation.
+- Preserve saved filters that used the old Tag/PID fields by converting their conditions into visible query terms.
+- Remove the project-specific `package:mine` shortcut and My packages setup; retain device-package autocomplete and explicit package filters.
+- Keep old `package:mine` saved queries editable with a clear replacement error rather than deleting or silently reinterpreting them.
 
 ## 0.0.3
 
@@ -13,9 +18,9 @@
 - Correct the application bundle ID and Kotlin package (the exact historical identity is preserved in the release tag).
 - Keep existing saved settings when changing the app identity.
 
-## 0.1.0
+## Initial development build
 
-Initial desktop-only release (`com.commit451.logcat`).
+Initial desktop-only implementation (`com.commit451.logcat`), originally labeled `0.1.0` in local development builds rather than a published version tag.
 
 - Existing-SDK ADB discovery with explicit path setup.
 - Device selection, status, refresh, and reconnect.

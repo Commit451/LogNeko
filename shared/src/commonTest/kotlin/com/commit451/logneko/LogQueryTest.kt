@@ -4,7 +4,7 @@ import kotlin.test.*
 
 class LogQueryTest {
     private val now = 1_000_000L
-    private val context = FilterContext(now, setOf("com.example.app"))
+    private val context = FilterContext(now)
     private fun row(tag: String = "Network", message: String = "request finished", level: LogLevel = LogLevel.INFO,
                     pkg: String? = "com.example.app", process: String? = "com.example.app:worker", time: Long? = now - 1000) =
         LogEntry(1, "11-16 12:34:56.789", 451, 452, level, tag, message, time, 10123, pkg, process)
@@ -15,7 +15,7 @@ class LogQueryTest {
     }
 
     @Test fun everyScreenshotCompletionIsPresent() {
-        assertEquals(listOf("age:", "is:", "level:", "line:", "message:", "name:", "package:", "package:mine", "process:", "tag:"), QueryCompletion.suggestions("", 0).map { it.label })
+        assertEquals(listOf("age:", "is:", "level:", "line:", "message:", "name:", "package:", "pid:", "process:", "tag:"), QueryCompletion.suggestions("", 0).map { it.label })
     }
     @Test fun eachTextFieldUsesItsOwnValue() {
         assertTrue(matches("package:example")); assertFalse(matches("package:Network"))
@@ -23,6 +23,46 @@ class LogQueryTest {
         assertTrue(matches("tag:network")); assertFalse(matches("tag:request"))
         assertTrue(matches("message:finished")); assertFalse(matches("message:example"))
         assertTrue(matches("line:451")); assertTrue(matches("line:worker")); assertTrue(matches("line:example"))
+    }
+    @Test fun pidMatchesOnlyTheExactNumericProcessId() {
+        assertTrue(matches("pid:451"))
+        assertTrue(matches("pid:00451"))
+        assertTrue(matches("pid=:451"))
+        assertTrue(matches("PID:451", matchCase = true))
+        assertFalse(matches("pid:45"))
+        assertFalse(matches("pid:452")) // TID is not PID.
+        assertFalse(matches("pid:451", row().copy(pid = 1451, message = "pid:451")))
+        assertFalse(matches("pid:451", row().copy(pid = null, message = "451")))
+        assertTrue(matches("pid:0", row().copy(pid = 0)))
+        assertTrue(matches("pid:2147483647", row().copy(pid = Int.MAX_VALUE)))
+    }
+    @Test fun pidCombinesWithTagsAlternativesAndExclusions() {
+        assertTrue(matches("tag:Network pid:451"))
+        assertFalse(matches("tag:Other pid:451"))
+        assertTrue(matches("pid:123 tag:Network pid:451"))
+        assertFalse(matches("pid:123 tag:Other pid:451"))
+        assertTrue(matches("-pid:123 -pid:456"))
+        assertFalse(matches("-pid:451"))
+        assertFalse(matches("-pid=:451"))
+        assertFalse(matches("pid:451 -pid:451"))
+        assertTrue(matches("(pid:123 | pid:451) & tag:Network"))
+        assertFalse(matches("pid:123 & pid:451"))
+    }
+    @Test fun invalidPidsReportErrorsInsteadOfBecomingPlainText() {
+        for (query in listOf("pid:", "pid:abc", "pid:-1", "pid:+1", "pid:1.5", "pid:2147483648", "pid:99999999999999999999", "pid:\"\"", "pid~:45.*")) {
+            val compiled = LogQuery.compile(query)
+            assertNotNull(compiled.error, query)
+            assertFalse(compiled.matches(row(message = query), context), query)
+        }
+    }
+    @Test fun pidCompletionSupportsExactMatchingAndExclusionButNotRegex() {
+        assertEquals(listOf("pid:"), QueryCompletion.suggestions("pi", 2).map { it.label })
+        assertEquals(listOf("-pid:"), QueryCompletion.suggestions("-pi", 3).map { it.label })
+        assertEquals(listOf("pid=:"), QueryCompletion.suggestions("pid=", 4).map { it.label })
+        assertTrue(QueryCompletion.suggestions("pid~", 4).isEmpty())
+        val query = "tag:Network pi level:ERROR"
+        val suggestion = QueryCompletion.suggestions(query, "tag:Network pi".length).single()
+        assertEquals("tag:Network pid: level:ERROR", suggestion.apply(query).first)
     }
     @Test fun repeatedPositiveKeysUseOrAcrossTheImplicitGroup() {
         assertTrue(matches("tag:Database package:example tag:Network"))
@@ -44,7 +84,7 @@ class LogQueryTest {
     @Test fun explicitOperatorsAndParenthesesHaveCorrectPrecedence() {
         assertTrue(matches("tag:Network | level:ERROR & package:other"))
         assertFalse(matches("(tag:Network | level:ERROR) & package:other"))
-        assertTrue(matches("(tag:Database | tag:Network) & package:mine"))
+        assertTrue(matches("(tag:Database | tag:Network) & package=:com.example.app"))
         assertFalse(matches("tag:Database & tag:Network"))
     }
     @Test fun quotedValuesAndEscapedQuotesWork() {
@@ -81,12 +121,12 @@ class LogQueryTest {
         assertTrue(matches("age:0s", row(time = now + 1000))) // Same host-clock comparison as Studio.
         assertTrue(matches("age:1s age:1m", row(time = now - 10_000)))
     }
-    @Test fun mineMatchesConfiguredIdsAndErrorReportsAboutThem() {
-        assertTrue(matches("package:mine")); assertFalse(matches("package:mine", ctx = FilterContext(now)))
-        assertFalse(matches("package:mine", row(pkg = "com.example.app.debug")))
-        assertTrue(matches("package:mine", row(pkg = "android", message = "Crash in com.example.app", level = LogLevel.ERROR)))
-        assertFalse(matches("package:mine", row(pkg = "android", message = "Info about com.example.app")))
-        assertFalse(matches("-package:mine"))
+    @Test fun explicitPackageListsUseOrAndCanBeExcluded() {
+        assertTrue(matches("package=:com.example.app package=:com.example.app.debug"))
+        assertTrue(matches("package=:com.example.app package=:com.example.app.debug", row(pkg = "com.example.app.debug")))
+        assertFalse(matches("package=:com.example.app", row(pkg = "com.example.app.debug")))
+        assertFalse(matches("-package=:com.example.app"))
+        assertTrue(matches("-package=:com.example.app", row(pkg = "com.example.app.debug")))
     }
     @Test fun crashAndStacktraceFiltersUseCompleteMessages() {
         val crash = row(tag = "AndroidRuntime", level = LogLevel.ERROR, message = "FATAL EXCEPTION: main\nProcess: com.example.app\njava.lang.IllegalStateException: test\n    at sample.Main.run(Main.kt:12)\n")

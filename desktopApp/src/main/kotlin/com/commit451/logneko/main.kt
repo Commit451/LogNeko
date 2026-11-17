@@ -27,8 +27,7 @@ private fun launchUi() = application {
     val columnSettings = remember { DesktopColumnSettings(preferences) }
     val controller = remember {
         LogcatController(gateway, saveAdbOverride = { preferences.put("adbPath", it) },
-            initialMyPackages = filterSettings.myPackages(), initialSavedFilters = filterSettings.savedFilters(),
-            saveMyPackages = filterSettings::saveMyPackages, saveFilters = filterSettings::saveFilters,
+            initialSavedFilters = filterSettings.savedFilters(), saveFilters = filterSettings::saveFilters,
             initialVisibleColumns = columnSettings.visibleColumns(), saveVisibleColumns = columnSettings::saveVisibleColumns,
             initialIncludeDateInTime = columnSettings.includeDateInTime(), saveIncludeDateInTime = columnSettings::saveIncludeDateInTime)
     }

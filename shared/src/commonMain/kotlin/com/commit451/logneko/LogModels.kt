@@ -53,23 +53,17 @@ object LogParser {
 
 data class LogFilter(
     val search: String = "",
-    val tag: String = "",
-    val pid: String = "",
     val minimum: LogLevel = LogLevel.VERBOSE,
     val matchCase: Boolean = false,
 ) {
     val compiled: CompiledLogQuery by lazy { LogQuery.compile(search, matchCase) }
-    val pidValidation: String?
-        get() = if (pid.isNotBlank() && (pid.toIntOrNull() == null || pid.toInt() < 0)) "PID must be a non-negative number." else null
     val validation: String?
-        get() = pidValidation ?: compiled.error
-    val active: Boolean get() = search.isNotBlank() || tag.isNotBlank() || pid.isNotBlank() || minimum != LogLevel.VERBOSE || matchCase
+        get() = compiled.error
+    val active: Boolean get() = search.isNotBlank() || minimum != LogLevel.VERBOSE || matchCase
 
     fun matches(entry: LogEntry, context: FilterContext = FilterContext(currentLogTimeMillis())): Boolean {
         if (validation != null) return false
         if (minimum != LogLevel.VERBOSE && entry.level.priority < minimum.priority) return false
-        if (pid.isNotBlank() && entry.pid != pid.toIntOrNull()) return false
-        if (tag.isNotBlank() && !entry.tag.contains(tag.trim(), ignoreCase = !matchCase)) return false
         return compiled.matches(entry, context)
     }
 }

@@ -1,6 +1,6 @@
 # Typed Logcat filters
 
-The main **Filter query** field supports every key shown by Android Studio's Logcat completion popup:
+The main **Filter query** field supports these Android Studio-style filters, plus exact PID filtering:
 
 - `age:5m` — keep entries at most five minutes old. Units: `s`, `m`, `h`, `d`.
 - `is:crash` — Java application-crash records and native `libc`/`DEBUG` fatal records.
@@ -12,7 +12,7 @@ The main **Filter query** field supports every key shown by Android Studio's Log
 - `message:needle` — search only the message body.
 - `name:"Network errors"` — name the filter. It does not restrict matching rows; the last `name:` wins.
 - `package:com.example` — package name contains the value.
-- `package:mine` — your **My packages** application IDs. Also includes ERROR/FATAL messages mentioning one of those IDs, matching Android Studio's useful crash-report behavior.
+- `pid:1234` — exactly process ID `1234`, not a TID or a number in the message. `-pid:1234` excludes that PID; `pid=:1234` is also accepted. Values must be non-negative whole numbers within the Int range; regex is not supported for PID.
 - `process:worker` — process name contains the value, including app subprocess names such as `com.example.app:worker`.
 - `tag:Network` — log tag contains the value.
 
@@ -42,13 +42,13 @@ This means `(Network OR Database) AND package contains com.example.app AND WARN-
 Examples:
 
 ```text
-(tag:Network | level:ERROR) & package:mine
-package:mine -tag:Choreographer -message:heartbeat
+(tag:Network | level:ERROR) & package=:com.example.app
+package:com.example.app -tag:Choreographer -message:heartbeat
 message:"connection refused"
 process=:com.example.app:worker
 tag~:Network|Database
 message~:"timeout|connection (reset|refused)"
-name:"My app errors" package:mine level:ERROR
+name:"My app errors" package=:com.example.app level:ERROR
 ```
 
 String fields (`line`, `message`, `package`, `process`, `tag`) accept:
@@ -60,24 +60,32 @@ String fields (`line`, `message`, `package`, `process`, `tag`) accept:
 
 Literal matching is case-insensitive unless **Match case** is enabled. Log-level names remain case-insensitive. Single or double quotes support spaces; escape embedded quotes with a backslash. Unknown colon-containing words, such as URLs, remain ordinary text searches.
 
-The separate **Tag contains**, **PID**, and sidebar minimum-level controls are additional AND constraints. **Reset** clears both the query and those controls.
+Use the main query for both `tag:` and `pid:`; there are no separate Tag/PID fields. The sidebar minimum-level control is an additional AND constraint. **Reset** clears the query, minimum level, and Match case setting.
 
 Malformed/incomplete expressions show a validation error rather than silently becoming a different filter. Queries are limited to 4,096 characters and regex patterns to 1,024. Regex matching has a bounded evaluation budget to prevent pathological patterns from hanging the viewer; an over-budget pattern produces a visible error asking you to simplify it. Java regex features such as lookaround are supported.
 
-## My packages
+## Filtering your apps
 
-LogNeko is a standalone desktop app, not an IDE project window. Open **ADB setup → My packages**, enter application IDs separated by commas/newlines, and save. Include debug/flavor IDs separately, for example:
+LogNeko is a standalone viewer with no current IDE project or deployment context.
+Choose an explicit application ID from the connected device's `package:` suggestions.
+Use `package=:com.example.app` for an exact ID, or save a reusable query covering
+several variants:
 
 ```text
-com.example.app
-com.example.app.debug
+name:"My apps" package=:com.example.app package=:com.example.app.debug
 ```
 
-These IDs define `package:mine` on any selected device. Without configured IDs, the query shows a setup action. It never guesses which application is yours.
+The old `package:mine` shortcut and **My packages** setup have been removed.
+Typing the retired shortcut shows an error asking for an explicit package; it
+does not become a substring search for `mine`. Existing saved queries using it
+remain available to edit or delete, and unrelated saves preserve them. Replace
+the shortcut with the intended package ID(s), then save the query again. Old
+package lists are no longer read or used. Package filters match package metadata,
+not messages mentioning an application ID; use `message:` explicitly when needed.
 
 ## Named saved filters
 
-Add `name:"My filter"`, then click **Save** or press Enter after dismissing completion. The complete filter is saved: query, extra tag/PID/minimum-level controls, and case setting. Saving the same name updates it. Use **Saved** to restore a filter or delete it. Up to 20 named filters and 20 My packages IDs can be stored.
+Add `name:"My filter"`, then click **Save** or press Enter after dismissing completion. The complete filter is saved: query, sidebar minimum level, and case setting. Saving the same name updates it. Use **Saved** to restore a filter or delete it. Up to 20 named filters can be stored. Legacy separate Tag/PID values are folded into visible query terms with explicit AND conditions; invalid or over-budget legacy queries stay editable rather than disappearing.
 
 Only explicit saves persist queries. Logs remain in memory. Saved queries include any search text you enter, so do not save sensitive tokens or other secrets as query values.
 

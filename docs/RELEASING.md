@@ -11,8 +11,8 @@ From a tested, up-to-date `main` checkout:
 ```sh
 git switch main
 git pull --ff-only
-git tag 0.0.3
-git push origin 0.0.3
+git tag <new-version>
+git push origin <new-version>
 ```
 
 Use a new version for each release, and do not publish both spellings of the same version. Both lightweight and annotated tags are supported. Tags starting with a digit or `v` trigger validation; malformed version tags fail before building, and unrelated tags are ignored. Prerelease suffixes, build metadata, and leading zeroes are intentionally not supported by this first native-installer pipeline. Versions must fit the Windows MSI limits: `255.255.65535`.
@@ -49,9 +49,9 @@ Manual runs build and verify all platforms but **cannot publish a release or cre
 
 The application bundle ID and Kotlin package are **`com.commit451.logneko`**; the desktop entry point is `com.commit451.logneko.MainKt`. Release verification checks both the actual macOS bundle identifier and packaged launcher configuration. The displayed app name is **LogNeko**.
 
-The single-k identity is an unreleased change after **0.0.3**; existing tags and published downloads keep their original identities and filenames. macOS treats the renamed bundle as a different app, so an older installed copy may remain alongside `LogNeko.app`. The Linux package is now `logneko`; remove an older package separately if needed. The Windows upgrade UUID remains unchanged.
+The single-k identity starts with **0.0.4**; earlier tags and published downloads keep their original identities and filenames. macOS treats the renamed bundle as a different app, so an older installed copy may remain alongside `LogNeko.app`. The Linux package is now `logneko`; remove an older package separately if needed. The Windows upgrade UUID remains unchanged.
 
-The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, My packages, and saved filters. That compatibility storage path is not the bundle ID. The existing Commit 451 Developer ID certificate and Apple notarization credentials are reused; a product rename does not require new certificates or account-holder setup. Each newly built DMG is still signed and notarized independently.
+The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, saved filters, and column settings. The retired My packages preference is no longer read; old `package:mine` queries remain editable with an explicit-package error. That compatibility storage path is not the bundle ID. The existing Commit 451 Developer ID certificate and Apple notarization credentials are reused; a product rename does not require new certificates or account-holder setup. Each newly built DMG is still signed and notarized independently.
 
 The tag controls the in-app label, `--version` output, native package versions, asset filenames, and checksums. `gradle.properties` supplies the local development default. Override it for a local packaging check with:
 

@@ -1,7 +1,7 @@
 package com.commit451.logneko
 
 /** Query syntax follows Android Studio Logcat; plain adjacent words remain a phrase. */
-data class FilterContext(val nowMillis: Long, val myPackages: Set<String> = emptySet())
+data class FilterContext(val nowMillis: Long)
 
 data class SavedLogFilter(val name: String, val filter: LogFilter)
 
@@ -14,7 +14,6 @@ class CompiledLogQuery internal constructor(
     val error: String? = null,
     val name: String? = null,
     val hasAge: Boolean = false,
-    val usesMine: Boolean = false,
     val needsIdentity: Boolean = false,
 ) {
     fun matches(entry: LogEntry, context: FilterContext): Boolean = error == null && predicate(entry, context)
@@ -27,9 +26,16 @@ internal data class QueryToken(
     val negated: Boolean = false, val mode: Char? = null, val quoted: Boolean = false,
 )
 
+// Recognize the retired spelling only to reject it, never as a live alias.
+internal val QueryToken.isRetiredPackageAlias: Boolean
+    get() = key == "package" && mode == null && value == "mine"
+
+internal const val REMOVED_PACKAGE_ALIAS_MESSAGE =
+    "package:mine was removed. Choose an explicit package, such as package:com.example.app."
+
 internal object QueryLexer {
     val textKeys = setOf("line", "message", "package", "process", "tag")
-    val keys = textKeys + setOf("age", "level", "is", "name")
+    val keys = textKeys + setOf("age", "level", "is", "name", "pid")
     private val keyPrefix = Regex("(-?)([A-Za-z]+)([~=]?):")
 
     fun tokens(text: String, strict: Boolean = true): List<QueryToken> {
@@ -112,14 +118,13 @@ object LogQuery {
         var depth = 0
         var name: String? = null
         var hasAge = false
-        var usesMine = false
         var needsIdentity = false
 
         fun compile(): CompiledLogQuery {
             require(tokens.size <= 256) { "Too many filter terms." }
             val root = sequence()
             require(index == tokens.size) { "Unexpected closing parenthesis." }
-            return CompiledLogQuery(root.matches, name = name, hasAge = hasAge, usesMine = usesMine, needsIdentity = needsIdentity)
+            return CompiledLogQuery(root.matches, name = name, hasAge = hasAge, needsIdentity = needsIdentity)
         }
 
         fun sequence(): Node {
@@ -172,7 +177,8 @@ object LogQuery {
             require(token.kind == QueryTokenKind.TERM) { "Expected a filter near character ${token.start + 1}." }
             if (token.key == null) return literal(token.value).copy(bare = token.value.takeUnless { token.quoted }, start = token.start, end = token.end)
             val key = token.key
-            if (key !in QueryLexer.textKeys) require(!token.negated && token.mode == null) { "$key: does not support negation or match modifiers." }
+            require(!token.isRetiredPackageAlias) { REMOVED_PACKAGE_ALIAS_MESSAGE }
+            if (key !in QueryLexer.textKeys && key != "pid") require(!token.negated && token.mode == null) { "$key: does not support negation or match modifiers." }
             val predicate: (LogEntry, FilterContext) -> Boolean = when (key) {
                 "name" -> {
                     require(token.value.length <= 120) { "Filter names are limited to 120 characters." }
@@ -182,6 +188,14 @@ object LogQuery {
                 "level" -> {
                     val minimum = level(token.value) ?: throw IllegalArgumentException("Unknown level '${token.value}'. Use VERBOSE, DEBUG, INFO, WARN, ERROR, or ASSERT.")
                     ({ row: LogEntry, _: FilterContext -> row.level.priority >= minimum.priority })
+                }
+                "pid" -> {
+                    require(token.mode == null || token.mode == '=') { "pid: matches an exact process ID; regex is not supported." }
+                    val pid = token.value.toIntOrNull()
+                    require(token.value.isNotEmpty() && token.value.all { it in '0'..'9' } && pid != null && pid >= 0) {
+                        "PID must be a non-negative whole number from 0 to 2147483647 (for example, pid:1234)."
+                    }
+                    ({ row: LogEntry, _: FilterContext -> row.pid == pid })
                 }
                 "age" -> {
                     val duration = Regex("([0-9]+)([smhd])").matchEntire(token.value)
@@ -204,23 +218,15 @@ object LogQuery {
                 }
                 else -> {
                     if (key == "package" || key == "process") needsIdentity = true
-                    if (key == "package" && token.mode == null && token.value == "mine") {
-                        usesMine = true
-                        ({ row: LogEntry, ctx: FilterContext ->
-                            row.packageName in ctx.myPackages ||
-                                (row.level.priority >= LogLevel.ERROR.priority && ctx.myPackages.any { row.message.contains(it) })
-                        })
-                    } else {
-                        val pattern = if (token.mode == '~') compileQueryPattern(token.value, matchCase) else null
-                        val test: (String) -> Boolean = { value ->
-                            when {
-                                pattern != null -> pattern.contains(value)
-                                token.mode == '=' -> value.equals(token.value, ignoreCase = !matchCase)
-                                else -> value.contains(token.value, ignoreCase = !matchCase)
-                            }
+                    val pattern = if (token.mode == '~') compileQueryPattern(token.value, matchCase) else null
+                    val test: (String) -> Boolean = { value ->
+                        when {
+                            pattern != null -> pattern.contains(value)
+                            token.mode == '=' -> value.equals(token.value, ignoreCase = !matchCase)
+                            else -> value.contains(token.value, ignoreCase = !matchCase)
                         }
-                        ({ row: LogEntry, _: FilterContext -> test(when (key) { "tag" -> row.tag; "package" -> row.packageName.orEmpty(); "process" -> row.processName.orEmpty(); "message" -> row.message; else -> row.asText() }) })
                     }
+                    ({ row: LogEntry, _: FilterContext -> test(when (key) { "tag" -> row.tag; "package" -> row.packageName.orEmpty(); "process" -> row.processName.orEmpty(); "message" -> row.message; else -> row.asText() }) })
                 }
             }
             return Node(
@@ -246,8 +252,8 @@ object QueryCompletion {
     val keyDescriptions = linkedMapOf(
         "age:" to "Filter by max age", "is:" to "Filter by type of log message", "level:" to "Filter by minimum log level",
         "line:" to "Log line contains string", "message:" to "Log message contains string", "name:" to "Name this saved filter",
-        "package:" to "Package name contains string", "package:mine" to "Filter logs from My packages",
-        "process:" to "Process name contains string", "tag:" to "Log tag contains string",
+        "package:" to "Package name contains string",
+        "pid:" to "Exact process ID", "process:" to "Process name contains string", "tag:" to "Log tag contains string",
     )
 
     fun suggestions(text: String, caret: Int, packages: List<String> = emptyList(), processes: List<String> = emptyList(), tags: List<String> = emptyList()): List<QuerySuggestion> {
@@ -265,14 +271,17 @@ object QueryCompletion {
                 "level" -> LogQuery.levelValues
                 "is" -> LogQuery.isValues
                 "age" -> if (prefix.isNotEmpty() && prefix.all(Char::isDigit)) listOf("${prefix}s", "${prefix}m", "${prefix}h", "${prefix}d") else listOf("30s", "5m", "1h", "1d")
-                "package" -> listOf("mine") + packages
+                "package" -> packages
                 "process" -> processes
                 "tag" -> tags
                 else -> emptyList()
             }
             val head = (if (token.negated) "-" else "") + key + (token.mode?.toString() ?: "") + ":"
             return values.distinct().filter { it.contains(prefix, ignoreCase = true) }.take(12).map { value ->
-                QuerySuggestion(head + value, if (key == "package" && value == "mine") "Use your configured application IDs" else "Filter $key", head + quoteQueryValue(value), start, end)
+                // A device can literally have an application ID "mine". Insert an
+                // explicit exact match instead of resurrecting the retired alias.
+                val valueHead = if (key == "package" && token.mode == null && value == "mine") head.dropLast(1) + "=:" else head
+                QuerySuggestion(valueHead + value, "Filter $key", valueHead + quoteQueryValue(value), start, end)
             }
         }
         if (token?.quoted == true) return emptyList()
@@ -280,7 +289,8 @@ object QueryCompletion {
         val modifier = raw.firstOrNull { it == '~' || it == '=' }
         return keyDescriptions.entries.mapNotNull { (keyText, hint) ->
             val base = keyText.substringBefore(':')
-            if ((negated || modifier != null) && (base !in QueryLexer.textKeys || keyText == "package:mine")) return@mapNotNull null
+            if (negated && base !in QueryLexer.textKeys && base != "pid") return@mapNotNull null
+            if (modifier != null && base !in QueryLexer.textKeys && !(base == "pid" && modifier == '=')) return@mapNotNull null
             val label = (if (negated) "-" else "") + if (modifier != null) "$base$modifier:" else keyText
             if (!label.startsWith(raw, ignoreCase = true)) return@mapNotNull null
             QuerySuggestion(label, hint, label, start, end)

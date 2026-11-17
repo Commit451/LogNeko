@@ -34,18 +34,19 @@ class QueryControllerTest {
             now += 20_000; advanceTimeBy(1000); runCurrent(); assertTrue(app.state.value.visible.isEmpty())
         } finally { app.close(); runCurrent() }
     }
-    @Test fun myPackagesConfigurationImmediatelyRefiltersExistingRows() = runTest {
+    @Test fun explicitPackageQueriesRefilterExistingRowsAndRecoverFromRetiredSyntax() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        var saved = emptySet<String>()
-        val app = LogcatController(Gateway(row(1000)), dispatcher, dispatcher, saveMyPackages = { saved = it })
+        val app = LogcatController(Gateway(row(1000)), dispatcher, dispatcher)
         try {
             app.setFilter(LogFilter(search = "package:mine")); app.configureAdb(); runCurrent(); advanceTimeBy(100); runCurrent()
             assertTrue(app.state.value.visible.isEmpty())
-            app.configureMyPackages("com.example.app, com.example.app.debug"); runCurrent()
-            assertEquals(setOf("com.example.app", "com.example.app.debug"), saved)
+            assertEquals(REMOVED_PACKAGE_ALIAS_MESSAGE, app.state.value.queryError)
+            assertEquals(Connection.LIVE, app.state.value.connection)
+            app.setFilter(LogFilter(search = "package=:com.example.app")); runCurrent()
+            assertNull(app.state.value.queryError)
             assertEquals(1, app.state.value.visible.size)
-            app.configureMyPackages("com.bad..id"); runCurrent()
-            assertNotNull(app.state.value.error); assertEquals(saved, app.state.value.myPackages)
+            app.setFilter(LogFilter(search = "package=:com.example.app.debug")); runCurrent()
+            assertTrue(app.state.value.visible.isEmpty())
         } finally { app.close(); runCurrent() }
     }
     @Test fun namedFiltersSaveUpdateAndDeleteTheCompleteFilter() = runTest {
@@ -53,7 +54,7 @@ class QueryControllerTest {
         var saved = emptyList<SavedLogFilter>()
         val app = LogcatController(Gateway(row(1000)), dispatcher, dispatcher, saveFilters = { saved = it })
         try {
-            val first = LogFilter(search = "name:\"My errors\" package:mine", tag = "Fixture", pid = "451", minimum = LogLevel.ERROR, matchCase = true)
+            val first = LogFilter(search = "name:\"My errors\" package:com.example.app tag:Fixture pid:451", minimum = LogLevel.ERROR, matchCase = true)
             app.setFilter(first); runCurrent(); app.saveCurrentFilter(); runCurrent()
             assertEquals(SavedLogFilter("My errors", first), saved.single())
             val updated = first.copy(search = "name:\"My errors\" tag:Updated")
