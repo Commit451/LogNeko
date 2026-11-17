@@ -27,6 +27,9 @@ data class LogcatState(
     val paused: Boolean = false,
     val follow: Boolean = true,
     val filter: LogFilter = LogFilter(),
+    val visibleColumns: Set<LogColumn> = LogColumn.defaults,
+    val includeDateInTime: Boolean = true,
+    val columnSettingsError: String? = null,
     val visible: List<LogEntry> = emptyList(),
     val retained: Int = 0,
     val evicted: Long = 0,
@@ -55,9 +58,18 @@ class LogcatController(
     private val saveMyPackages: (Set<String>) -> Unit = {},
     private val saveFilters: (List<SavedLogFilter>) -> Unit = {},
     private val clock: () -> Long = ::currentLogTimeMillis,
+    initialVisibleColumns: Set<LogColumn> = LogColumn.defaults,
+    private val saveVisibleColumns: (Set<LogColumn>) -> Unit = {},
+    initialIncludeDateInTime: Boolean = true,
+    private val saveIncludeDateInTime: (Boolean) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val mutableState = MutableStateFlow(LogcatState(myPackages = initialMyPackages.toSet(), savedFilters = initialSavedFilters.toList()))
+    private val mutableState = MutableStateFlow(LogcatState(
+        myPackages = initialMyPackages.toSet(),
+        savedFilters = initialSavedFilters.toList(),
+        visibleColumns = initialVisibleColumns.toSet(),
+        includeDateInTime = initialIncludeDateInTime,
+    ))
     val state: StateFlow<LogcatState> = mutableState.asStateFlow()
     private val operations = Mutex()
     private var streamJob: Job? = null
@@ -245,6 +257,27 @@ class LogcatController(
     }
 
     fun toggleFollow() = scope.launch { mutableState.update { it.copy(follow = !it.follow) } }
+
+    fun setColumnVisible(column: LogColumn, visible: Boolean) = scope.launch {
+        val next = if (visible) state.value.visibleColumns + column else state.value.visibleColumns - column
+        try {
+            saveVisibleColumns(next)
+            mutableState.update { it.copy(visibleColumns = next, columnSettingsError = null) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            mutableState.update { it.copy(columnSettingsError = "Could not save column settings: ${e.message ?: "Please try again."}") }
+        }
+    }
+
+    fun setIncludeDateInTime(includeDate: Boolean) = scope.launch {
+        try {
+            saveIncludeDateInTime(includeDate)
+            mutableState.update { it.copy(includeDateInTime = includeDate, columnSettingsError = null) }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            mutableState.update { it.copy(columnSettingsError = "Could not save column settings: ${e.message ?: "Please try again."}") }
+        }
+    }
 
     /** A local barrier: an in-flight pre-clear batch cannot repopulate the view. */
     fun clearView() = scope.launch {

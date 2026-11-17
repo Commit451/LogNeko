@@ -10,9 +10,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSerializable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -64,6 +66,7 @@ fun App(controller: LogcatController, onCopy: (String) -> Unit = {}) {
 internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onSetup: () -> Unit, onCopy: (String) -> Unit) {
     var clearTarget by remember { mutableStateOf<AdbDevice?>(null) }
     var selectedId by remember { mutableStateOf<Long?>(null) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
     val selected = state.visible.firstOrNull { it.id == selectedId }
 
@@ -77,7 +80,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
             }
         } else false
     }) {
-        Header(onSetup)
+        Header(onSetup, onSettings = { showSettings = true })
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.weight(1f)) {
             Sidebar(state, controller)
@@ -124,7 +127,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
                         TextButton(onClick = { controller.dismissMessage() }) { Text("Dismiss") }
                     }
                 }
-                LogTable(state, selectedId, onSelect = { selectedId = it }, onSetup, modifier = Modifier.weight(1f))
+                LogTable(state, selectedId, onSelect = { selectedId = it }, onSetup, onSettings = { showSettings = true }, modifier = Modifier.weight(1f))
                 if (selected != null) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 18.dp, vertical = 8.dp)) {
@@ -145,6 +148,16 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
             }
         }
     }
+    if (showSettings) {
+        ColumnSettingsDialog(
+            visibleColumns = state.visibleColumns,
+            includeDateInTime = state.includeDateInTime,
+            error = state.columnSettingsError,
+            onColumnVisible = { column, visible -> controller.setColumnVisible(column, visible) },
+            onIncludeDateInTime = { controller.setIncludeDateInTime(it) },
+            onDismiss = { showSettings = false },
+        )
+    }
     clearTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { clearTarget = null },
@@ -157,7 +170,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
 }
 
 @Composable
-private fun Header(onSetup: () -> Unit) {
+private fun Header(onSetup: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
             Text(">_", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), fontFamily = Mono, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -171,6 +184,9 @@ private fun Header(onSetup: () -> Unit) {
         }
         Text("⌘ / Ctrl  F search   K clear   P pause", fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = onSetup, modifier = Modifier.testTag("setup")) { Text("ADB setup") }
+        IconButton(onClick = onSettings, modifier = Modifier.testTag("settings")) {
+            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+        }
     }
 }
 
@@ -219,17 +235,31 @@ private fun Sidebar(state: LogcatState, controller: LogcatController) {
 private fun SectionLabel(text: String) { Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @Composable
-private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> Unit, onSetup: () -> Unit, modifier: Modifier) {
+private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> Unit, onSetup: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val listState = rememberLazyListState()
-    LaunchedEffect(state.visible.lastOrNull()?.id, state.follow, state.paused, state.filter) {
-        if (state.follow && !state.paused && state.visible.isNotEmpty()) listState.scrollToItem(state.visible.lastIndex)
+    val columns = remember(state.visibleColumns) { LogColumn.entries.filter { it in state.visibleColumns } }
+    LaunchedEffect(state.visible.lastOrNull()?.id, state.follow, state.paused, state.filter, columns) {
+        if (columns.isNotEmpty() && state.follow && !state.paused && state.visible.isNotEmpty()) listState.scrollToItem(state.visible.lastIndex)
     }
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 9.dp)) {
-            TableCell("TIME", 146); TableCell("LVL", 32); TableCell("PID / TID", 100); TableCell("TAG", 150); TableCell("PACKAGE", 180)
-            Text("MESSAGE", fontSize = 10.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (columns.isNotEmpty()) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 9.dp)) {
+            columns.forEach { column ->
+                Text(
+                    if (column == LogColumn.LEVEL) "LVL" else column.label.uppercase(),
+                    columnModifier(column, state.includeDateInTime).testTag("column-header-${column.key}"),
+                    fontSize = 10.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        if (state.visible.isEmpty()) {
+        if (columns.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("All columns are hidden.", style = MaterialTheme.typography.titleLarge)
+                    Text("Choose a column to see your logs. Hiding columns does not change capture or filters.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Button(onClick = onSettings, modifier = Modifier.testTag("show-column-settings")) { Text("Show column settings") }
+                }
+            }
+        } else if (state.visible.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(">_", fontFamily = Mono, fontSize = 34.sp, color = MaterialTheme.colorScheme.primary)
@@ -257,12 +287,19 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
                         else -> MaterialTheme.colorScheme.surface
                     }
                     Row(Modifier.fillMaxWidth().background(bg).clickable { onSelect(entry.id) }.padding(horizontal = 16.dp, vertical = 5.dp).testTag("log-${entry.id}"), verticalAlignment = Alignment.CenterVertically) {
-                        LogCell(entry.timestamp, 146, MaterialTheme.colorScheme.onSurfaceVariant)
-                        LogCell(entry.level.letter, 32, levelColor(entry.level))
-                        LogCell("${entry.pid ?: "—"} / ${entry.tid ?: "—"}", 100, MaterialTheme.colorScheme.onSurfaceVariant)
-                        LogCell(entry.tag, 150, levelColor(entry.level))
-                        LogCell(entry.packageName ?: "—", 180, MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(entry.message, Modifier.weight(1f), fontFamily = Mono, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        columns.forEach { column ->
+                            val color = when (column) {
+                                LogColumn.LEVEL, LogColumn.TAG -> levelColor(entry.level)
+                                LogColumn.MESSAGE -> MaterialTheme.colorScheme.onSurface
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Text(
+                                entry.columnText(column, state.includeDateInTime),
+                                columnModifier(column, state.includeDateInTime).padding(end = 8.dp).testTag("column-cell-${column.key}-${entry.id}"),
+                                fontFamily = Mono, fontSize = if (column == LogColumn.MESSAGE) 12.sp else 11.sp,
+                                color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -270,10 +307,24 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
     }
 }
 
-@Composable
-private fun TableCell(text: String, width: Int) { Text(text, Modifier.width(width.dp), fontSize = 10.sp, letterSpacing = 0.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-@Composable
-private fun LogCell(text: String, width: Int, color: Color) { Text(text, Modifier.width(width.dp).padding(end = 8.dp), fontFamily = Mono, fontSize = 11.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+/** Share widths between headers and cells so hidden columns leave no gaps. */
+private fun RowScope.columnModifier(column: LogColumn, includeDateInTime: Boolean): Modifier = when (column) {
+    LogColumn.TIME -> Modifier.width(if (includeDateInTime) 146.dp else 104.dp)
+    LogColumn.LEVEL -> Modifier.width(32.dp)
+    LogColumn.PID_TID -> Modifier.width(100.dp)
+    LogColumn.TAG -> Modifier.width(150.dp)
+    LogColumn.PACKAGE -> Modifier.width(180.dp)
+    LogColumn.MESSAGE -> Modifier.weight(1f)
+}
+
+private fun LogEntry.columnText(column: LogColumn, includeDateInTime: Boolean): String = when (column) {
+    LogColumn.TIME -> formatLogTimestamp(timestamp, includeDateInTime)
+    LogColumn.LEVEL -> level.letter
+    LogColumn.PID_TID -> "${pid ?: "—"} / ${tid ?: "—"}"
+    LogColumn.TAG -> tag
+    LogColumn.PACKAGE -> packageName ?: "—"
+    LogColumn.MESSAGE -> message
+}
 
 private fun connectionLabel(connection: Connection): String = when (connection) {
     Connection.SETUP -> "Waiting for ADB setup"
@@ -317,7 +368,7 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onMyPacka
                 Text("On your device", style = MaterialTheme.typography.titleMedium)
                 Text("Enable Developer options → USB debugging, connect your device, and accept its authorization prompt. Running emulators appear automatically. Already-connected wireless ADB devices work too.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Privacy & storage", style = MaterialTheme.typography.titleMedium)
-                Text("Your ADB path, My packages, and explicitly saved filters are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Your ADB path, My packages, explicitly saved filters, and column display settings are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
