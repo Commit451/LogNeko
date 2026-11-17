@@ -8,6 +8,7 @@ import argparse
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import zipfile
 
@@ -24,15 +25,18 @@ android_jar = max(platforms, key=lambda p: tuple(map(int, p.name.removeprefix('a
 source = ROOT/'test-fixtures/android-log-emitter'
 output = ROOT/'build/android-log-emitter'
 classes, dex = output/'classes', output/'dex'
-classes.mkdir(parents=True, exist_ok=True)
-dex.mkdir(parents=True, exist_ok=True)
+# These generated directories belong to this task; discard stale package classes.
+for directory in (classes, dex):
+    if directory.exists():
+        shutil.rmtree(directory)
+    directory.mkdir(parents=True)
 
 def run(command):
     subprocess.run([str(part) for part in command], check=True)
 
 run(['javac', '-g', '-source', '8', '-target', '8', '-Xlint:-options', '-classpath', android_jar, '-d', classes, *sorted(source.glob('*.java'))])
 run([tools/'d8', '--lib', android_jar, '--min-api', '26', '--output', dex, *sorted(classes.rglob('*.class'))])
-unsigned, aligned, signed = output/'unsigned.apk', output/'aligned.apk', output/'LogNekkoTestFixture.apk'
+unsigned, aligned, signed = output/'unsigned.apk', output/'aligned.apk', output/'LogNekoTestFixture.apk'
 run([tools/'aapt2', 'link', '-I', android_jar, '--manifest', source/'AndroidManifest.xml', '--min-sdk-version', '26', '--target-sdk-version', '35', '-o', unsigned])
 with zipfile.ZipFile(unsigned, 'a') as archive:
     assert 'classes.dex' not in archive.namelist()
@@ -41,7 +45,7 @@ run([tools/'zipalign', '-f', '4', unsigned, aligned])
 keystore = output/'fixture-debug.keystore'
 if not keystore.exists():
     # Standard public Android debug credentials; never use this key for distribution.
-    run(['keytool', '-genkeypair', '-keystore', keystore, '-storepass', 'android', '-alias', 'androiddebugkey', '-keypass', 'android', '-dname', 'CN=LogNekko Test Fixture', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '3650'])
+    run(['keytool', '-genkeypair', '-keystore', keystore, '-storepass', 'android', '-alias', 'androiddebugkey', '-keypass', 'android', '-dname', 'CN=LogNeko Test Fixture', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '3650'])
 run([tools/'apksigner', 'sign', '--ks', keystore, '--ks-key-alias', 'androiddebugkey', '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--out', signed, aligned])
 run([tools/'apksigner', 'verify', signed])
 print('Built verified disposable test fixture:', signed)

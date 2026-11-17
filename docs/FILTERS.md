@@ -18,7 +18,7 @@ The main **Filter query** field supports every key shown by Android Studio's Log
 
 ## Type to complete
 
-![LogNekko filter suggestions from the actual desktop UI](filter-suggestions.png)
+![LogNeko filter suggestions from the actual desktop UI](filter-suggestions.png)
 
 Type a prefix such as `pa` or `tag:` to open suggestions. **Ctrl+Space** requests suggestions explicitly; the filter icon offers the same entry point. Use **Up/Down** to choose, **Enter/Tab** to insert, and **Escape** to dismiss. Completion replaces only the current term at the caret and preserves the rest of the query.
 
@@ -66,7 +66,7 @@ Malformed/incomplete expressions show a validation error rather than silently be
 
 ## My packages
 
-LogNekko is a standalone desktop app, not an IDE project window. Open **ADB setup → My packages**, enter application IDs separated by commas/newlines, and save. Include debug/flavor IDs separately, for example:
+LogNeko is a standalone desktop app, not an IDE project window. Open **ADB setup → My packages**, enter application IDs separated by commas/newlines, and save. Include debug/flavor IDs separately, for example:
 
 ```text
 com.example.app
@@ -97,7 +97,7 @@ Normal desktop tests need no Android SDK or connected device. For the full live 
 python3 scripts/build_android_log_fixture.py
 LOGCAT_TEST_ADB="$HOME/Library/Android/sdk/platform-tools/adb" \
 LOGCAT_TEST_SERIAL=emulator-5554 \
-LOGCAT_TEST_FIXTURE_APK="$PWD/build/android-log-emitter/LogNekkoTestFixture.apk" \
+LOGCAT_TEST_FIXTURE_APK="$PWD/build/android-log-emitter/LogNekoTestFixture.apk" \
 ./gradlew :shared:jvmTest
 ```
 

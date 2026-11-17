@@ -23,9 +23,9 @@ jobs:
     env:
       PYTHONUTF8: '1'
       # PR validation never needs signing or a real Android device.
-      LOGNEKKO_REQUIRE_SIGNING: 'false'
-      LOGNEKKO_SIGNING_IDENTITY: ''
-      LOGNEKKO_SIGNING_KEYCHAIN: ''
+      LOGNEKO_REQUIRE_SIGNING: 'false'
+      LOGNEKO_SIGNING_IDENTITY: ''
+      LOGNEKO_SIGNING_KEYCHAIN: ''
       LOGCAT_TEST_ADB: ''
       LOGCAT_TEST_SERIAL: ''
       LOGCAT_TEST_FIXTURE_APK: ''

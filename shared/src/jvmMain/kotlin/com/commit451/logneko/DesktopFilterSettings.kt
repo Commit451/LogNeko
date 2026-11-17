@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import java.security.MessageDigest
 import java.util.prefs.Preferences

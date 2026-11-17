@@ -1,4 +1,4 @@
-rootProject.name = "LogNekko"
+rootProject.name = "LogNeko"
 
 pluginManagement {
     repositories {

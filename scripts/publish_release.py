@@ -84,12 +84,12 @@ def publish(api: GitHub, tag: str, commit: str, directory: Path, *, event: str, 
     paths = validate_complete(version, directory)
     if api.tag_commit(tag) != commit:
         raise RuntimeError("Tag moved or does not match the built commit")
-    marker = f"<!-- lognekko-release:{commit} -->"
+    marker = f"<!-- logneko-release:{commit} -->"
     body = (directory / "INSTALL.md").read_text(encoding="utf-8") + f"\n\nSource: [{commit[:12]}](https://github.com/{api.repository}/commit/{commit})\n\n{marker}\n"
     release = api.release(tag)
     if release is None:
         release = api.api("releases", method="POST", payload={
-            "tag_name": tag, "target_commitish": commit, "name": f"LogNekko {version}",
+            "tag_name": tag, "target_commitish": commit, "name": f"LogNeko {version}",
             "body": body, "draft": True, "prerelease": False,
             "generate_release_notes": False, "make_latest": "false",
         })

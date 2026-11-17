@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -164,7 +164,7 @@ private fun Header(onSetup: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("LogNekko", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("LogNeko", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("v${AppVersion.NAME}", fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("A LITTLE LESS NOISE.", fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -235,7 +235,7 @@ private fun LogTable(state: LogcatState, selectedId: Long?, onSelect: (Long) -> 
                     Text(">_", fontFamily = Mono, fontSize = 34.sp, color = MaterialTheme.colorScheme.primary)
                     val (title, detail) = when {
                         state.queryError != null -> "Check your filter query." to state.queryError
-                        state.adbPath == null -> "Bring your own ADB." to "LogNekko uses the Android SDK already installed on your computer."
+                        state.adbPath == null -> "Bring your own ADB." to "LogNeko uses the Android SDK already installed on your computer."
                         state.selectedSerial == null -> "Ready when your device is." to "Connect an Android device with USB debugging enabled, or start an emulator."
                         state.connection == Connection.DISCONNECTED -> "Device disconnected." to "Reconnect it and authorize USB debugging. We'll pick it back up."
                         state.connection == Connection.ERROR -> "Couldn't read logs." to "Check the error above, then refresh the device list."
@@ -294,7 +294,7 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onMyPacka
             Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 SectionLabel("LOCAL TOOLS, ZERO CLOUD")
                 Text("ADB setup", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text("Use the Android SDK you already have. LogNekko does not download tools, install anything on your device, or stop your ADB server.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Use the Android SDK you already have. LogNeko does not download tools, install anything on your device, or stop your ADB server.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(if (state.adbPath != null) "ADB is ready" else "Locate Android Debug Bridge", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
@@ -310,14 +310,14 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onMyPacka
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text("My packages", style = MaterialTheme.typography.titleMedium)
-                Text("LogNekko is not attached to an Android Studio project. Enter your application IDs to define package:mine. Separate IDs with commas or newlines; include each build variant you use.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("LogNeko is not attached to an Android Studio project. Enter your application IDs to define package:mine. Separate IDs with commas or newlines; include each build variant you use.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(value = myPackages, onValueChange = { myPackages = it }, modifier = Modifier.fillMaxWidth().testTag("my-packages"), label = { Text("Application IDs") }, placeholder = { Text("com.example.app\ncom.example.app.debug") }, minLines = 2, maxLines = 4)
                 Button(onClick = { onMyPackages(myPackages) }, modifier = Modifier.testTag("save-my-packages")) { Text("Save My packages") }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text("On your device", style = MaterialTheme.typography.titleMedium)
                 Text("Enable Developer options → USB debugging, connect your device, and accept its authorization prompt. Running emulators appear automatically. Already-connected wireless ADB devices work too.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Privacy & storage", style = MaterialTheme.typography.titleMedium)
-                Text("Your ADB path, My packages, and explicitly saved filters are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNekko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Your ADB path, My packages, and explicitly saved filters are stored locally. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

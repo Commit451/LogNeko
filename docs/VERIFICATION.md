@@ -1,75 +1,53 @@
-# LogNekko v0.1 verification
+# LogNeko verification
 
-This records the initial manually packaged v0.1 artifact. Subsequent automated tag builds use the pipeline and version mapping documented in [RELEASING.md](RELEASING.md).
+The current product name is **LogNeko**, the macOS bundle/Kotlin package is **`com.commit451.logneko`**, and the desktop entry point is `com.commit451.logneko.MainKt`.
 
-The initial artifact below predates the identity correction to `com.commit451.lognekko`. Its original identifier is retained here as historical verification evidence, not the current bundle/package configuration.
+The rename does not rewrite historical tags, published downloads, or earlier verification records in Git history. The original initial-packaging report is available in the history of this file. Existing Java Preferences under `com/commit451/logcat` are retained so the rename does not discard saved ADB paths, My packages, or saved filters.
 
-Verified on **2026-11-16**, macOS 26.6.2 / Apple Silicon.
+## Verified rename checks
 
-## Build and automated behavior
+The renamed source passed local macOS Apple Silicon validation:
 
-Executed:
+- **46 Python release/workflow/identity tests passed.**
+- **84 JVM/Compose tests passed**, with **2 live-device tests intentionally skipped**; no failures or errors. All reported test classes use `com.commit451.logneko`.
+- Workflow lint and Git whitespace checks passed.
+- Incremental version-source generation removed the old package before the clean compilation.
+- The optional Android fixture APK was built and its actual manifest label, package, and DEX package were verified.
+- The actual local DMG passed image verification, read-only mounting, bundle/launcher identity checks, and strict ad-hoc signature verification. Its app launched both `--version` using bundled Java with an empty `PATH` and the normal GUI.
+- Application JARs contain the renamed main/version classes and no previous package classes.
+
+This local DMG is a development build, **not a newly published or notarized release**. Its SHA-256 is `255fb6eca6a4270133d628a6b9015556bc2c1ed0beef286560caf34712e231e1`; the marketing version is the unchanged development default `0.1.0`, not a new release tag.
+
+## Repeatable source checks
 
 ```sh
-LOGCAT_TEST_ADB="$HOME/Library/Android/sdk/platform-tools/adb" \
-LOGCAT_TEST_SERIAL=emulator-5584 \
-./gradlew :desktopApp:clean :shared:clean build :desktopApp:createDistributable :desktopApp:packageDmg
-
-./gradlew :desktopApp:packageDmg
+python3 -m unittest discover -s scripts -p 'test_release*.py' -v
+actionlint .github/workflows/pr-tests.yml .github/workflows/release.yml
+LOGCAT_TEST_ADB= LOGCAT_TEST_SERIAL= LOGCAT_TEST_FIXTURE_APK= \
+LOGNEKO_REQUIRE_SIGNING=false LOGNEKO_SIGNING_IDENTITY= LOGNEKO_SIGNING_KEYCHAIN= \
+./gradlew --no-daemon --max-workers=2 clean build :shared:jvmTest --rerun \
+  :desktopApp:createDistributable :desktopApp:packageDmg --console=plain
 ```
 
-- Full build/check and native packaging: **successful**.
-- Parsed JUnit XML: **42 tests, 0 failures, 0 errors, 0 skipped**.
-- Configuration-cache storage and subsequent reuse: successful.
-- CRLF-aware Git whitespace check: successful. The official Windows Gradle wrapper retains its CRLF line endings.
+The normal test run deliberately skips the two opt-in live-device suites. Instructions for a separately selected disposable emulator are in [FILTERS.md](FILTERS.md). Never interpret these skips as physical-device verification.
 
-Tests cover threadtime/unstructured parsing, Unicode and truncation, combined search/tag/PID/severity filters, invalid PID handling, count/text-bounded rotation, device statuses, setup failures, switching/reconnection, clear-generation ordering, pause/resume, final partial batches on stream failure, failed-clear retention, stale confirmations, command argument safety, process timeout/cancellation, and owned-process cleanup.
+The identity regression tests check native names, icons, Kotlin packages/source paths, optional Android fixture identity, preserved settings, and the absence of the previous spelling in current source and filenames. Generated outputs, IDE caches, and Git history are excluded from that source guard.
 
-Desktop UI tests assert the LogNekko brand and exercise navigation, filter controls, reset, and disabled destructive actions. The live integration test uses a real Android emulator and real ADB, not a simulated backend. It emits uniquely labeled verification messages, then checks:
+## Rendered UI
 
-- Search, tag, PID, and severity through the actual UI.
-- Full-row inspection and Copy callback.
-- Paused-view stability and live capture on Resume.
-- Local clear, with device read-back proving device history remains.
-- Cancelled device-clear confirmation, with device history unchanged.
-- Confirmed device clear, with device read-back proving old test messages are gone.
-- New logs after both types of clear.
-- ADB setup and Back navigation without losing the filter.
+![LogNeko rendered by the production Compose UI with explicitly synthetic test data](logneko.png)
 
-`lognekko-v0.1.png` is the rendered Compose UI from this real-emulator integration test. Its messages are explicitly emitted test records. It is not a mockup or a captured personal phone log.
+`BrandingUiTest` renders the actual app composables, asserts the LogNeko brand, exercises row selection and Copy, opens ADB setup, and returns to the console. The image is captured from the test rendering at `shared/build/reports/logneko.png`; the device and records are explicitly synthetic fixtures, not a real-device capture or an external native-window screenshot. `QueryUiTest` similarly produces the filter-completion screenshot.
 
-## Final DMG verification
+## Native package verification
 
-- `hdiutil verify`: passed.
-- Read-only mount: passed.
-- App and executable name: `LogNekko` (`LogNekko.app`).
-- Bundle ID: `com.commit451.logcat`.
-- Finder/marketing version: `0.1.0`.
-- Internal macOS packaging/build number: `1.0.0` (JDK 21 packaging restriction).
-- Architecture: arm64.
-- `codesign --verify --deep --strict`: passed for the mounted app's **ad-hoc** signature.
-- All **55 application/dependency JARs** are byte-identical to the built app image.
-- Jpackage adds `Contents/app/.package` and refreshes native signatures when building the DMG. All **29 changed native binaries** were identical after removing signatures from temporary comparison copies; the shipped files were not modified.
+For a local macOS build, verify the actual DMG, mount it read-only, and check:
 
-The **actual app mounted from the final DMG** was launched with `JAVA_HOME`, `ANDROID_HOME`, and `ANDROID_SDK_ROOT` removed, and `PATH=/usr/bin:/bin`. Runtime checks confirmed:
+- `LogNeko.app`, its `LogNeko` native executable, and `LogNeko.cfg`.
+- `CFBundleIdentifier=com.commit451.logneko` and `app.mainclass=com.commit451.logneko.MainKt`.
+- Application JAR entries under `com/commit451/logneko/`, without stale package classes.
+- Expected architecture and marketing/internal versions.
+- `--version` works with `JAVA_HOME` unset and an empty `PATH` using the bundled Java runtime.
+- The normal GUI stays running and exits cleanly.
 
-- App remained running.
-- `libjvm` was loaded from the app's bundled runtime.
-- Existing SDK was automatically found without shell setup.
-- A real, device-scoped ADB Logcat child started.
-- Terminating the app removed its owned Logcat child.
-- The ADB server and emulator remained available.
-
-Final DMG SHA-256:
-
-```text
-b1f0f088e2ff02b7572ceb135fa0eb4efb9c299d9de1987b7e9175bf6a788a3a
-```
-
-## Explicit limits
-
-- Windows/Linux formats are configured but were not built or runtime-tested on those operating systems.
-- Physical USB devices and wireless pairing were not tested; ADB integration was tested against an existing local emulator in read-only AVD mode.
-- The macOS build is not Developer ID signed or notarized.
-- External native-window screenshot capture was unavailable in this host session; rendered UI verification comes from the actual Compose UI test harness, while the packaged runtime was independently launched and checked as described above.
-- No logs, devices, API responses, or successful tool output were fabricated.
+Local builds without signing configuration have an **ad-hoc development signature**, not Developer ID/notarization. The existing Apple certificate/API credentials remain unchanged; real signing, notarization, stapling, and Gatekeeper validation are performed by the [release workflow](RELEASING.md). A manual workflow dispatch is build-only and never publishes a release.

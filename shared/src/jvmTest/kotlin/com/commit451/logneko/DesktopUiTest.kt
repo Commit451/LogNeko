@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -21,7 +21,7 @@ class DesktopUiTest {
         val controller = LogcatController(unusedGateway)
         try {
             compose.setContent { App(controller) }
-            compose.onNodeWithText("LogNekko").assertExists()
+            compose.onNodeWithText("LogNeko").assertExists()
             compose.onNodeWithText("v${AppVersion.NAME}").assertExists()
             compose.onNodeWithText("Bring your own ADB.").assertExists()
             compose.onNodeWithTag("setup").performClick()

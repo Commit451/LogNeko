@@ -22,7 +22,7 @@ TAG = "v" + VERSION
 class SyntheticGitHub(GitHub):
     """Explicit in-memory API test double, not evidence of a live publication."""
     def __init__(self):
-        super().__init__("fixture/LogNekko")
+        super().__init__("fixture/LogNeko")
         self.record: dict | None = None
         self.remote_assets = []
         self.calls = []
@@ -68,7 +68,7 @@ class ReleaseTests(unittest.TestCase):
     def setUp(self):
         scratch = os.environ.get("RUNNER_TEMP") or os.environ.get("TMPDIR") or release.ROOT / "build"
         Path(scratch).mkdir(parents=True, exist_ok=True)
-        self.directory = tempfile.TemporaryDirectory(prefix="lognekko-unit-", dir=scratch)
+        self.directory = tempfile.TemporaryDirectory(prefix="logneko-unit-", dir=scratch)
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
 
@@ -119,13 +119,13 @@ class ReleaseTests(unittest.TestCase):
     def test_inventory_is_exact_and_architecture_specific(self):
         names = release.installer_names(VERSION)
         self.assertEqual(len(names), 6)
-        self.assertIn(f"LogNekko-{VERSION}-macos-arm64.dmg", names)
-        self.assertIn(f"LogNekko-{VERSION}-macos-x64.dmg", names)
-        self.assertIn(f"LogNekko-{VERSION}-windows-x64.zip", names)
-        self.assertIn(f"LogNekko-{VERSION}-linux-x64.tar.gz", names)
+        self.assertIn(f"LogNeko-{VERSION}-macos-arm64.dmg", names)
+        self.assertIn(f"LogNeko-{VERSION}-macos-x64.dmg", names)
+        self.assertIn(f"LogNeko-{VERSION}-windows-x64.zip", names)
+        self.assertIn(f"LogNeko-{VERSION}-linux-x64.tar.gz", names)
 
     def test_application_identity_matches_bundle_launcher_and_all_kotlin_sources(self):
-        self.assertEqual(release.APP_PACKAGE, "com.commit451.lognekko")
+        self.assertEqual(release.APP_PACKAGE, "com.commit451.logneko")
         build = (release.ROOT / "desktopApp/build.gradle.kts").read_text()
         self.assertIn(f'bundleID = "{release.APP_PACKAGE}"', build)
         self.assertIn(f'mainClass = "{release.APP_PACKAGE}.MainKt"', build)
@@ -143,18 +143,18 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(f"/kotlin/{package_path}/", source.as_posix())
 
     def test_identity_change_preserves_existing_user_settings(self):
-        main = (release.ROOT / "desktopApp/src/main/kotlin/com/commit451/lognekko/main.kt").read_text()
+        main = (release.ROOT / "desktopApp/src/main/kotlin/com/commit451/logneko/main.kt").read_text()
         self.assertIn('Preferences.userRoot().node("com/commit451/logcat")', main)
 
     def test_mac_smoke_rejects_wrong_bundle_or_launcher_before_execution(self):
-        app = self.root / "LogNekko.app"
+        app = self.root / "LogNeko.app"
         contents = app / "Contents"
         (contents / "app").mkdir(parents=True)
         for bundle, launcher in (("com.example.wrong", release.APP_PACKAGE),
                                  (release.APP_PACKAGE, "com.example.wrong")):
             with self.subTest(bundle=bundle, launcher=launcher):
                 (contents / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle}))
-                (contents / "app/LogNekko.cfg").write_text(f"[Application]\napp.mainclass={launcher}.MainKt\n")
+                (contents / "app/LogNeko.cfg").write_text(f"[Application]\napp.mainclass={launcher}.MainKt\n")
                 with patch.object(release, "run") as run_command, patch.object(release.subprocess, "Popen") as launch:
                     with self.assertRaises(AssertionError):
                         release.smoke_app(app, VERSION, "macos-arm64")
@@ -220,7 +220,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(result["draft"])
 
     def test_bare_tag_is_looked_up_verbatim(self):
-        api = GitHub("fixture/LogNekko")
+        api = GitHub("fixture/LogNeko")
         with patch.object(api, "api", return_value={"object": {"type": "commit", "sha": SHA}}) as get:
             self.assertEqual(api.tag_commit("0.0.2"), SHA)
             get.assert_called_once_with("git/ref/tags/0.0.2")
@@ -292,7 +292,7 @@ class ReleaseTests(unittest.TestCase):
             verify_assets(paths, [{**asset, "name": "unrelated"}], complete=False)
 
     def test_annotated_tags_are_peeled(self):
-        api = GitHub("fixture/LogNekko")
+        api = GitHub("fixture/LogNeko")
         with patch.object(api, "api", side_effect=[{"object": {"type": "tag", "sha": "b" * 40}}, {"object": {"type": "commit", "sha": SHA}}]):
             self.assertEqual(api.tag_commit(TAG), SHA)
 

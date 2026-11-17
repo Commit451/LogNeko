@@ -1,4 +1,4 @@
-package com.commit451.lognekko.testfixture;
+package com.commit451.logneko.testfixture;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -8,13 +8,13 @@ import android.os.Looper;
 import android.util.Log;
 import android.widget.TextView;
 
-/** Disposable-emulator fixture, never a production target of LogNekko. */
+/** Disposable-emulator fixture, never a production target of LogNeko. */
 public final class EmitterActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         String token = getIntent().getStringExtra("token");
         TextView view = new TextView(this);
-        view.setText("LogNekko package/process filter verification fixture");
+        view.setText("LogNeko package/process filter verification fixture");
         setContentView(view);
         startService(new Intent(this, WorkerService.class).putExtra("token", token));
         new Handler(Looper.getMainLooper()).postDelayed(() -> {

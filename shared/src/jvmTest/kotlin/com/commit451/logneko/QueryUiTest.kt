@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key

@@ -48,7 +48,7 @@ def signing_directory() -> Path:
     scratch = os.environ.get("RUNNER_TEMP") or os.environ.get("TMPDIR")
     if not scratch:
         raise ValueError("RUNNER_TEMP or TMPDIR must designate build-owned scratch storage")
-    return Path(scratch).resolve() / "lognekko-signing"
+    return Path(scratch).resolve() / "logneko-signing"
 
 
 def setup() -> None:
@@ -81,7 +81,7 @@ def setup() -> None:
             raise ValueError("Expected one valid Developer ID Application identity for the configured Apple team")
         identity = matches[0].removeprefix(CERTIFICATE_PREFIX)
         with Path(values["GITHUB_ENV"]).open("a", encoding="utf-8") as output:
-            output.write(f"LOGNEKKO_SIGNING_IDENTITY={identity}\nLOGNEKKO_SIGNING_KEYCHAIN={keychain}\nLOGNEKKO_REQUIRE_SIGNING=true\n")
+            output.write(f"LOGNEKO_SIGNING_IDENTITY={identity}\nLOGNEKO_SIGNING_KEYCHAIN={keychain}\nLOGNEKO_REQUIRE_SIGNING=true\n")
         print("Verified isolated Developer ID keychain; release signing is required.")
     except BaseException:
         cleanup()
@@ -141,13 +141,13 @@ def verify_distribution(dmg: Path, app: Path) -> None:
 
 
 def sign_disk_image(dmg: Path) -> None:
-    values = required_environment(("LOGNEKKO_SIGNING_IDENTITY", "LOGNEKKO_SIGNING_KEYCHAIN"))
-    identity = values["LOGNEKKO_SIGNING_IDENTITY"]
+    values = required_environment(("LOGNEKO_SIGNING_IDENTITY", "LOGNEKO_SIGNING_KEYCHAIN"))
+    identity = values["LOGNEKO_SIGNING_IDENTITY"]
     if not identity.endswith(f"({EXPECTED_TEAM})") or identity.startswith(CERTIFICATE_PREFIX):
         raise ValueError("Expected the short Developer ID identity for the configured team")
     # JDK 21 --mac-sign signs the contained app, not the outer DMG container.
     run_tool(["codesign", "--force", "--sign", CERTIFICATE_PREFIX + identity, "--timestamp",
-              "--keychain", values["LOGNEKKO_SIGNING_KEYCHAIN"], str(dmg)])
+              "--keychain", values["LOGNEKO_SIGNING_KEYCHAIN"], str(dmg)])
     verify_signature(dmg, hardened=False)
 
 
@@ -209,7 +209,7 @@ def notarize_file(dmg: Path, report: Path, authentication: list[str]) -> None:
 
 def notarize(version: str) -> None:
     values = required_environment(("APPLE_API_KEY_ID", "APPLE_API_ISSUER_ID", "APPLE_API_PRIVATE_KEY"))
-    dmg = ROOT / "desktopApp/build/compose/binaries/main/dmg" / f"LogNekko-{mac_package_version(version)}.dmg"
+    dmg = ROOT / "desktopApp/build/compose/binaries/main/dmg" / f"LogNeko-{mac_package_version(version)}.dmg"
     target = os.environ.get("RELEASE_TARGET", "macos-local")
     if not re.fullmatch(r"macos-(arm64|x64|local)", target):
         raise ValueError("Unexpected macOS release target")

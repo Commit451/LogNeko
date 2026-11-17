@@ -13,13 +13,13 @@ val versionParts = displayVersion.split('.').map(String::toInt)
 // Always offset the major component so macOS installer versions stay monotonic
 // across 0.x -> 1.x while satisfying JDK 21 jpackage's nonzero-major restriction.
 val macPackageVersion = "${versionParts[0] + 1}.${versionParts[1]}.${versionParts[2]}"
-val macSigningIdentity = providers.environmentVariable("LOGNEKKO_SIGNING_IDENTITY").orNull?.takeIf(String::isNotBlank)
-val macSigningKeychain = providers.environmentVariable("LOGNEKKO_SIGNING_KEYCHAIN").orNull?.takeIf(String::isNotBlank)
+val macSigningIdentity = providers.environmentVariable("LOGNEKO_SIGNING_IDENTITY").orNull?.takeIf(String::isNotBlank)
+val macSigningKeychain = providers.environmentVariable("LOGNEKO_SIGNING_KEYCHAIN").orNull?.takeIf(String::isNotBlank)
 val isMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
 require((macSigningIdentity == null) == (macSigningKeychain == null)) {
-    "Set both LOGNEKKO_SIGNING_IDENTITY and LOGNEKKO_SIGNING_KEYCHAIN, or neither for local development."
+    "Set both LOGNEKO_SIGNING_IDENTITY and LOGNEKO_SIGNING_KEYCHAIN, or neither for local development."
 }
-if (isMac && providers.environmentVariable("LOGNEKKO_REQUIRE_SIGNING").orNull == "true") {
+if (isMac && providers.environmentVariable("LOGNEKO_REQUIRE_SIGNING").orNull == "true") {
     require(macSigningIdentity != null) { "Release builds require a Developer ID signing identity; refusing an ad-hoc fallback." }
 }
 
@@ -31,20 +31,20 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "com.commit451.lognekko.MainKt"
+        mainClass = "com.commit451.logneko.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "LogNekko"
+            packageName = "LogNeko"
             packageVersion = displayVersion
             description = "A focused, local Android Logcat viewer"
             vendor = "Commit 451"
             modules("java.prefs", "jdk.unsupported")
             macOS {
-                bundleID = "com.commit451.lognekko"
+                bundleID = "com.commit451.logneko"
                 packageVersion = macPackageVersion
                 packageBuildVersion = macPackageVersion
                 appCategory = "public.app-category.developer-tools"
-                iconFile.set(project.file("icons/lognekko.icns"))
+                iconFile.set(project.file("icons/logneko.icns"))
                 signing {
                     sign.set(macSigningIdentity != null)
                     if (macSigningIdentity != null) {
@@ -54,15 +54,15 @@ compose.desktop {
                 }
             }
             windows {
-                iconFile.set(project.file("icons/lognekko.ico"))
+                iconFile.set(project.file("icons/logneko.ico"))
                 perUserInstall = true
-                menuGroup = "LogNekko"
+                menuGroup = "LogNeko"
                 shortcut = true
                 upgradeUuid = "6f6fbfb7-0cdc-5f1c-9dd6-f2f1933df10b"
             }
             linux {
-                iconFile.set(project.file("icons/lognekko.png"))
-                packageName = "lognekko"
+                iconFile.set(project.file("icons/logneko.png"))
+                packageName = "logneko"
                 appRelease = "1"
                 shortcut = true
                 menuGroup = "Development"
@@ -75,7 +75,7 @@ compose.desktop {
 // jpackage 21 requires a nonzero macOS package major. Preserve the real product
 // version before the FINAL signature. Never replace Developer ID with ad-hoc.
 // Compose/jpackage sign nested libraries and the runtime using the same identity.
-val macAppImage = layout.buildDirectory.dir("compose/binaries/main/app/LogNekko.app").get().asFile
+val macAppImage = layout.buildDirectory.dir("compose/binaries/main/app/LogNeko.app").get().asFile
 if (isMac) {
     tasks.matching { it.name == "createDistributable" }.configureEach {
         val image = macAppImage // Capture a File, not the Gradle script object.
