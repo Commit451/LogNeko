@@ -64,7 +64,7 @@ class LogLevelColorsUiTest(private val dark: Boolean, private val level: LogLeve
                 }
             }
             controller.configureAdb()
-            waitUntil(10_000) { controller.state.value.visible.size == 1 }
+            waitUntil(timeoutMillis = 10_000) { controller.state.value.visible.size == 1 }
             val record = onNodeWithTag("log-text-0", useUnmergedTree = true)
             val metadataColor = if (dark) Color(0xFFA5B5AD) else Color(0xFF4E6154)
             fun assertRecordColors() {
