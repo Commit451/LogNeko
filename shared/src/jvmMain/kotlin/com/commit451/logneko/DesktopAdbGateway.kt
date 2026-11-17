@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -49,15 +51,28 @@ class AdbLocator(
         else "No executable adb found at that path. Choose adb, the platform-tools folder, or your SDK folder.")
 }
 
-/** Uses argument lists and fixed read-only device commands; never kills the user's ADB server. */
-class DesktopAdbGateway(private val locator: AdbLocator = AdbLocator(), private val commandTimeoutMillis: Long = 10_000) : AdbGateway, AutoCloseable {
+/** Owns its clients and any server it starts; never kills a borrowed ADB server. */
+class DesktopAdbGateway(
+    private val locator: AdbLocator = AdbLocator(),
+    private val commandTimeoutMillis: Long = 10_000,
+    environment: Map<String, String> = System.getenv(),
+) : AdbGateway, AutoCloseable {
     private val processLock = Any()
     private val children = mutableSetOf<Process>()
     private var closed = false
+    private val protocolVersions = ConcurrentHashMap<String, Int>()
+    private val server = AdbServerSession(environment, commandTimeoutMillis,
+        checkOpen = { synchronized(processLock) { check(!closed) { "ADB client is closed." } } },
+        start = { startProcess(it, discardOutput = true) }, release = ::releaseProcess)
 
-    private fun startProcess(arguments: List<String>, mergeErrors: Boolean = false): Process = synchronized(processLock) {
+    private fun startProcess(arguments: List<String>, mergeErrors: Boolean = false, discardOutput: Boolean = false): Process = synchronized(processLock) {
         check(!closed) { "ADB client is closed." }
-        ProcessBuilder(arguments).redirectErrorStream(mergeErrors).start().also { children.add(it) }
+        ProcessBuilder(arguments).redirectErrorStream(mergeErrors).apply {
+            if (discardOutput) {
+                redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                redirectError(ProcessBuilder.Redirect.DISCARD)
+            }
+        }.start().also { children.add(it) }
     }
 
     private fun releaseProcess(process: Process) = synchronized(processLock) {
@@ -65,43 +80,63 @@ class DesktopAdbGateway(private val locator: AdbLocator = AdbLocator(), private 
         if (process.isAlive) process.destroyForcibly()
     }
 
-    /** Also called by the desktop shutdown hook, so even SIGTERM leaves no logcat child. */
+    /** Also used by the shutdown hook. Terminate only exact children, never kill-server. */
     override fun close() = synchronized(processLock) {
         closed = true
         children.forEach { if (it.isAlive) it.destroyForcibly() }
+        // Do not let the JVM disappear before its foreground server/clients do.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        children.forEach {
+            val remaining = deadline - System.nanoTime()
+            if (remaining > 0) try { it.waitFor(remaining, TimeUnit.NANOSECONDS) }
+            catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
         children.clear()
     }
     override suspend fun resolve(override: String): String = withContext(Dispatchers.IO) {
         val executable = locator.find(override).absolutePath
-        val version = command(listOf(executable, "version"))
-        check(version.contains("Android Debug Bridge")) { "The selected executable did not identify itself as Android Debug Bridge." }
+        protocolVersion(executable)
         executable
     }
 
-    override suspend fun devices(adb: String): List<AdbDevice> = DeviceParser.parse(command(listOf(adb, "devices", "-l")))
+    private suspend fun protocolVersion(adb: String): Int = protocolVersions[adb] ?: run {
+        val version = command(listOf(adb, "version"))
+        val protocol = Regex("Android Debug Bridge version 1\\.0\\.([0-9]+)").find(version)?.groupValues?.get(1)?.toIntOrNull()
+        check(protocol != null) { "The selected executable did not identify itself as Android Debug Bridge." }
+        protocolVersions[adb] = protocol
+        protocol
+    }
+
+    private suspend fun adbArguments(adb: String, arguments: List<String>): List<String> =
+        server.clientArguments(adb, protocolVersion(adb)) + arguments
+
+    private suspend fun adbCommand(adb: String, arguments: List<String>, outputLimit: Int = 64 * 1024): String =
+        command(adbArguments(adb, arguments), outputLimit)
+
+    override suspend fun devices(adb: String): List<AdbDevice> = DeviceParser.parse(adbCommand(adb, listOf("devices", "-l")))
 
     override suspend fun metadata(adb: String, serial: String): DeviceMetadata = coroutineScope {
-        val packages = async { command(listOf(adb, "-s", serial, "shell", "cmd", "package", "list", "packages", "-U"), 4 * 1024 * 1024) }
-        val processes = async { command(listOf(adb, "-s", serial, "shell", "ps", "-A", "-o", "PID,UID,ETIME,NAME"), 4 * 1024 * 1024) }
-        val time = command(listOf(adb, "-s", serial, "shell", "date", "+%s")).trim().toLongOrNull()
+        val packages = async { adbCommand(adb, listOf("-s", serial, "shell", "cmd", "package", "list", "packages", "-U"), 4 * 1024 * 1024) }
+        val processes = async { adbCommand(adb, listOf("-s", serial, "shell", "ps", "-A", "-o", "PID,UID,ETIME,NAME"), 4 * 1024 * 1024) }
+        val time = adbCommand(adb, listOf("-s", serial, "shell", "date", "+%s")).trim().toLongOrNull()
             ?: error("Device did not return a valid clock value.")
         DeviceMetadataParser.parse(packages.await(), processes.await(), time * 1000L)
     }
 
     override suspend fun clear(adb: String, serial: String) {
-        command(listOf(adb, "-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-c"))
+        adbCommand(adb, listOf("-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-c"))
     }
 
     override fun lines(adb: String, serial: String): Flow<String> = stream(
-        listOf(adb, "-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "2000", "*:V"),
+        adb, listOf("-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "2000", "*:V"),
     ) { input -> val reader = input.bufferedReader(); ({ reader.readLine() }) }
 
     override fun records(adb: String, serial: String): Flow<LogEntry> = stream(
-        listOf(adb, "-s", serial, "logcat", "-B", "-b", "main", "-b", "system", "-b", "crash", "-T", "2000"),
+        adb, listOf("-s", serial, "logcat", "-B", "-b", "main", "-b", "system", "-b", "crash", "-T", "2000"),
     ) { input -> val reader = BinaryLogcatReader(input); ({ reader.read() }) }
 
-    private fun <T : Any> stream(arguments: List<String>, decoder: (InputStream) -> (() -> T?)): Flow<T> = callbackFlow {
-        val process = startProcess(arguments)
+    private fun <T : Any> stream(adb: String, arguments: List<String>, decoder: (InputStream) -> (() -> T?)): Flow<T> = callbackFlow {
+        val process = startProcess(adbArguments(adb, arguments))
         val errors = StringBuilder()
         val stderr = thread(isDaemon = true, name = "logcat-stderr") {
             try { process.errorStream.bufferedReader().useLines { lines -> lines.forEach { line -> synchronized(errors) { if (errors.length < 8192) errors.appendLine(line.take(1024)) } } } }

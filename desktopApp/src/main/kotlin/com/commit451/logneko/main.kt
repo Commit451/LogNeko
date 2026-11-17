@@ -36,7 +36,7 @@ private fun launchUi() = application {
             initialSoftWrap = viewSettings.softWrap(), saveSoftWrap = viewSettings::saveSoftWrap)
     }
     DisposableEffect(controller) {
-        val shutdown = Thread({ gateway.close() }, "logcat-shutdown")
+        val shutdown = Thread({ controller.close(); gateway.close() }, "logcat-shutdown")
         Runtime.getRuntime().addShutdownHook(shutdown)
         controller.start(preferences.get("adbPath", ""))
         onDispose {
@@ -46,7 +46,7 @@ private fun launchUi() = application {
         }
     }
     Window(
-        onCloseRequest = { controller.close(); exitApplication() },
+        onCloseRequest = { controller.close(); gateway.close(); exitApplication() },
         title = "LogNeko",
         state = rememberWindowState(width = 1280.dp, height = 820.dp),
     ) {

@@ -13,8 +13,11 @@ class LogcatControllerTest {
         var activeReaders = 0
         var clears = mutableListOf<String>()
         var failClear = false
+        var discoveries = 0
+        var metadataReads = 0
         override suspend fun resolve(override: String): String { check(override != "bad") { "Invalid path" }; return "/sdk/adb" }
-        override suspend fun devices(adb: String) = available
+        override suspend fun devices(adb: String): List<AdbDevice> { discoveries++; return available }
+        override suspend fun metadata(adb: String, serial: String): DeviceMetadata { metadataReads++; return DeviceMetadata() }
         override fun lines(adb: String, serial: String) = streams.getOrPut(serial) { MutableSharedFlow(extraBufferCapacity = 100) }
             .onStart { activeReaders++ }.onCompletion { activeReaders-- }
         override suspend fun clear(adb: String, serial: String) { if (failClear) error("permission denied"); clears.add(serial) }
@@ -43,6 +46,26 @@ class LogcatControllerTest {
             assertEquals(Connection.ERROR, app.state.value.connection)
             assertTrue(app.state.value.error.orEmpty().contains("fixture disconnected"))
         } finally { app.close(); runCurrent() }
+    }
+
+    @Test fun closingStopsReadersPollingQueuedLogsAndCannotRestart() = runTest {
+        val fake = FakeGateway(); val app = controller(fake)
+        app.start(); runCurrent()
+        fake.emit("visible before close"); flush()
+        fake.emit("pending at close"); runCurrent()
+        app.close(); runCurrent()
+        val snapshot = app.state.value
+        val discoveries = fake.discoveries
+        val metadataReads = fake.metadataReads
+        fake.emit("after close")
+        app.start(); app.refresh(); app.configureAdb(); app.selectDevice("two")
+        advanceTimeBy(30_000); runCurrent()
+        assertEquals(0, fake.activeReaders)
+        assertEquals(discoveries, fake.discoveries)
+        assertEquals(metadataReads, fake.metadataReads)
+        assertEquals(snapshot, app.state.value)
+        assertEquals(listOf("visible before close"), app.state.value.visible.map { it.message })
+        app.close()
     }
 
     @Test fun connectsAndFiltersIncomingRows() = runTest {

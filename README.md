@@ -20,6 +20,26 @@ Back from setup returns to Settings, and the **X** in the top-left returns to lo
 Capture continues while Settings is open, preserving your filter, Pause, and Follow
 choices.
 
+## App lifetime and background activity
+
+LogNeko captures and processes logs only while the app is open. Closing its window
+quits the app and stops log readers, device discovery, and metadata polling;
+minimizing the window or switching to another app does not quit it.
+
+ADB normally auto-starts a detached server that can survive the app that launched
+it. On macOS, that helper can be attributed to LogNeko as background activity even
+though the log reader has stopped. LogNeko now reuses an already-running ADB server
+without taking ownership, or starts a **foreground server owned by the app** when
+none exists. On exit it stops its own server and clients, never a server that was
+already running for Android Studio or another tool. It installs no login item or
+background service. A server borrowed by another tool after LogNeko starts it is
+still app-owned and stops when LogNeko quits; that tool can start its own server.
+
+Custom TCP server settings (`ADB_SERVER_SOCKET` or
+`ANDROID_ADB_SERVER_ADDRESS` / `ANDROID_ADB_SERVER_PORT`) are respected. An
+unavailable remote server, unsupported non-TCP socket, or incompatible existing
+server produces an error rather than silently starting or replacing a daemon.
+
 ## Wrapping and horizontal scrolling
 
 **Soft wrap starts off**, like Android Studio Logcat. A long logical line remains

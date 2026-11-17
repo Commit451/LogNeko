@@ -207,6 +207,61 @@ smoke test including live ADB discovery and owned-reader cleanup. Its packaged
 shared-JAR entry payloads match the tested build, including the new view settings.
 No release or notarization was performed.
 
+## App-lifetime-only ADB helpers
+
+The previous packaged app was reproduced starting an `adb ... fork-server`
+daemon on an isolated port and leaving that daemon alive after app exit. Its
+logcat clients already had shutdown cleanup; the missing ownership boundary was
+the auto-started ADB server. The macOS notification itself was not reproduced or
+read from another user's machine.
+
+The corrected build passed **206 JVM/Compose tests with zero failures, errors,
+or skips**, including both live-device suites on a separately launched read-only
+`emulator-5582`. **46 Python release-safety tests**, workflow lint, full Gradle
+`build`, `:desktopApp:createDistributable`, and strict ad-hoc signature validation
+also passed. Bundled `--version` runs with JAVA_HOME unset and an empty PATH.
+
+`AdbServerLifecycleTest` uses synthetic executable fixtures on isolated ports to
+verify foreground server ownership, preservation of a pre-existing server,
+concurrent startup, replacement after an owned-server crash, version mismatch
+without restarting another tool's server, startup cancellation/timeout/failure,
+close during startup, all device-command endpoint arguments, binary reader
+cleanup, and custom TCP endpoint parsing. A delayed-readiness test failed before
+the readiness correction: ADB can listen before device discovery finishes, so a
+short version-probe read timeout must be retried within the overall deadline.
+`LogcatControllerTest` additionally verifies that close stops readers, discovery,
+metadata polling, queued logs, and subsequent attempts to restart the controller.
+
+The **actual packaged macOS app** passed four live-emulator combinations:
+
+- Borrowed ADB server + window close.
+- Borrowed ADB server + SIGTERM.
+- App-owned foreground ADB server + window close.
+- App-owned foreground ADB server + SIGTERM.
+
+Each run checks bundled Java, SDK discovery, a real logcat child for the selected
+emulator, removal of owned children, no new detached server after exit, and the
+unchanged pre-existing server PID. Owned mode also proves the temporary server
+port is no longer listening. Window mode uses a test-only native JVM agent to
+post the actual AWT `WINDOW_CLOSING` event; it exercises the production close
+handler without Accessibility permission, but is not a physical mouse click or
+an external screenshot. The driver is not included in the app distribution.
+
+With an already-booted disposable emulator and existing test ADB server:
+
+```sh
+python3 scripts/smoke_packaged_macos.py --server-mode existing --exit-mode window --serial emulator-5582
+python3 scripts/smoke_packaged_macos.py --server-mode existing --exit-mode sigterm --serial emulator-5582
+python3 scripts/smoke_packaged_macos.py --server-mode owned --exit-mode window --serial emulator-5582
+python3 scripts/smoke_packaged_macos.py --server-mode owned --exit-mode sigterm --serial emulator-5582
+```
+
+Reports are `build/reports/packaged-{existing,owned}-{window,sigterm}.json`.
+The app chooses the first online device, so use an isolated test environment where
+that is the explicitly selected emulator. This verifies the local app image;
+no new version, DMG, notarization, or published release was produced. Windows,
+Linux, native Cmd-Q, and uncatchable SIGKILL/Force Quit were not runtime-tested.
+
 ## Native package verification
 
 For a local macOS build, verify the actual DMG, mount it read-only, and check:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.7
+
+- Stop leaving an automatically started ADB server running after LogNeko closes, which can make macOS report background activity for the app.
+- Keep any server started by LogNeko as an app-owned foreground process and stop it with the log readers on window close or app shutdown.
+- Preserve ADB servers that were already running for Android Studio or other tools; report incompatible servers instead of restarting them.
+- Prevent disconnected ADB clients from silently launching a detached replacement server, and handle slow server startup and cancellation safely.
+- Add regression coverage for server ownership and shutdown, plus live-emulator checks of the packaged macOS app's window-close and termination paths.
+
 ## 0.0.5
 
 - Rename the app, repository, package/bundle ID, native launchers, icons, test fixture, and release tooling to **LogNeko** / `com.commit451.logneko`.

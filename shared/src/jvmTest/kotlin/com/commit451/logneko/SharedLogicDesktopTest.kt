@@ -68,15 +68,12 @@ class DesktopAdbGatewayTest {
     }
     @Test fun streamingProcessStopsWhenCollectorCancels() = runBlocking {
         assumeFalse(System.getProperty("os.name").startsWith("Windows"))
-        val root = tempDirectory()
-        try {
-            val pidFile = root.resolve("pid")
-            val script = Files.writeString(root.resolve("fake adb with spaces"), "#!/bin/sh\nprintf '%s' \"\$\$\" > '${pidFile}'\nprintf '11-16 12:34:56.789 1 2 I Test: fixture\\n'\nexec /bin/sleep 30\n").toFile()
-            script.setExecutable(true)
-            val line = withTimeout(5000) { DesktopAdbGateway().lines(script.absolutePath, "serial with spaces").first() }
-            assertTrue(line.contains("fixture"))
-            val pid = Files.readString(pidFile).toLong()
-            withTimeout(3000) { while (ProcessHandle.of(pid).map { it.isAlive }.orElse(false)) delay(20) }
-        } finally { root.toFile().deleteRecursively() }
+        AdbLifecycleFixture().use { fixture ->
+            fixture.gateway().use { gateway ->
+                val line = withTimeout(5000) { gateway.lines(fixture.executable, "serial with spaces").first() }
+                assertTrue(line.contains("synthetic lifecycle record"))
+                fixture.waitUntilGone(fixture.readerPid())
+            }
+        }
     }
 }
