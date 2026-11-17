@@ -193,7 +193,14 @@ class ColumnSettingsUiTest {
             compose.runOnIdle {
                 repeat(100) { assertTrue(incoming.tryEmit(row.copy(message = "Synthetic arriving message $it"))) }
             }
-            compose.waitUntil(10_000) { controller.state.value.visible.size == 101 }
+            try {
+                compose.waitUntil(10_000) { controller.state.value.visible.size == 101 }
+            } catch (error: ComposeTimeoutException) {
+                val state = controller.state.value
+                val messages = state.visible.map { it.message }.toSet()
+                val missing = (0 until 100).filter { "Synthetic arriving message $it" !in messages }
+                throw AssertionError("Expected all 101 fixture rows; retained=${state.retained}, visible=${state.visible.size}, subscribers=${incoming.subscriptionCount.value}, missing=$missing, connection=${state.connection}, error=${state.error}", error)
+            }
             compose.onNodeWithTag("show-column-settings").performClick()
             toggle(LogColumn.TAG).performClick()
             compose.onNodeWithTag("close-settings").performClick()

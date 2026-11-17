@@ -2,9 +2,14 @@ package com.commit451.logneko
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 interface AdbGateway {
     suspend fun resolve(override: String): String
@@ -163,6 +168,7 @@ class LogcatController(
         startStream()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun startStream() {
         val adb = state.value.adbPath ?: return
         val serial = state.value.selectedSerial ?: return
@@ -200,17 +206,24 @@ class LogcatController(
                         var terminalFailure: Throwable? = null
                         while (isActive && !ended) {
                             val batch = ArrayList<IncomingLine>(256)
-                            // Publish at most every 80ms / 1,000 rows instead of recomposing for each line.
-                            withTimeoutOrNull(80) {
-                                repeat(1_000) {
-                                    val result = lines.receiveCatching()
-                                    if (result.isClosed) {
-                                        terminalFailure = result.exceptionOrNull()
-                                        ended = true
-                                        return@withTimeoutOrNull
-                                    }
-                                    batch.add(result.getOrThrow())
+                            // Flush every 80ms / 1,000 rows. Select the deadline
+                            // instead of cancelling receiveCatching: cancellation
+                            // can discard a handed-off row before its receiver
+                            // resumes on a busy UI dispatcher.
+                            val batchStarted = TimeSource.Monotonic.markNow()
+                            while (batch.size < 1_000) {
+                                val remaining = 80.milliseconds - batchStarted.elapsedNow()
+                                if (!remaining.isPositive()) break
+                                val result = select<ChannelResult<IncomingLine>?> {
+                                    lines.onReceiveCatching { it }
+                                    onTimeout(remaining) { null }
+                                } ?: break
+                                if (result.isClosed) {
+                                    terminalFailure = result.exceptionOrNull()
+                                    ended = true
+                                    break
                                 }
+                                batch.add(result.getOrThrow())
                             }
                             if (batch.isNotEmpty()) {
                                 batch.filter { it.epoch == clearEpoch }.forEach { line ->

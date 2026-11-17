@@ -49,7 +49,7 @@ Manual runs build and verify all platforms but **cannot publish a release or cre
 
 The application bundle ID and Kotlin package are **`com.commit451.logneko`**; the desktop entry point is `com.commit451.logneko.MainKt`. Release verification checks both the actual macOS bundle identifier and packaged launcher configuration. The displayed app name is **LogNeko**.
 
-The single-k identity starts with **0.0.4**; earlier tags and published downloads keep their original identities and filenames. macOS treats the renamed bundle as a different app, so an older installed copy may remain alongside `LogNeko.app`. The Linux package is now `logneko`; remove an older package separately if needed. The Windows upgrade UUID remains unchanged.
+The single-k identity is first published in **0.0.5** (`0.0.4` was an unpublished candidate); earlier published downloads keep their original identities and filenames. macOS treats the renamed bundle as a different app, so an older installed copy may remain alongside `LogNeko.app`. The Linux package is now `logneko`; remove an older package separately if needed. The Windows upgrade UUID remains unchanged.
 
 The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, saved filters, and column settings. The retired My packages preference is no longer read; old `package:mine` queries remain editable with an explicit-package error. That compatibility storage path is not the bundle ID. The existing Commit 451 Developer ID certificate and Apple notarization credentials are reused; a product rename does not require new certificates or account-holder setup. Each newly built DMG is still signed and notarized independently.
 

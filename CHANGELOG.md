@@ -1,15 +1,19 @@
 # Changelog
 
-## 0.0.4
+## 0.0.5
 
 - Rename the app, repository, package/bundle ID, native launchers, icons, test fixture, and release tooling to **LogNeko** / `com.commit451.logneko`.
 - Reuse the existing Apple signing and notarization credentials and preserve saved ADB/filter settings.
 - Keep published releases and Git history unchanged; the new name applies to future builds.
 - Add persistent column visibility and date/time display settings.
+- Clear the local view without showing a redundant confirmation banner.
 - Consolidate Tag and PID filtering into the main query bar, including exact `pid:` matches, exclusions, autocomplete, and inline validation.
 - Preserve saved filters that used the old Tag/PID fields by converting their conditions into visible query terms.
 - Remove the project-specific `package:mine` shortcut and My packages setup; retain device-package autocomplete and explicit package filters.
 - Keep old `package:mine` saved queries editable with a clear replacement error rather than deleting or silently reinterpreting them.
+- Fix a capture race that could drop a log entry when a batch deadline expired before the receiving coroutine resumed on a busy UI thread.
+
+The `0.0.4` candidate was not published: native release validation exposed the capture race, and publication was cancelled before this corrected version.
 
 ## 0.0.3
 
