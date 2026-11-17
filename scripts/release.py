@@ -103,6 +103,19 @@ def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(command, check=True, **kwargs)
 
 
+def verify_macos_volume_icon(volume: Path) -> None:
+    """Check the mounted installer's icon, not only the contained app's icon."""
+    icon = volume / ".VolumeIcon.icns"
+    expected = ROOT / "desktopApp/icons/logneko.icns"
+    if not icon.is_file() or sha256(icon) != sha256(expected):
+        raise ValueError("DMG volume icon does not match LogNeko's app icon")
+    custom_icon = run(["xcrun", "GetFileInfo", "-aC", str(volume)],
+                      capture_output=True, text=True)
+    if custom_icon.stdout.strip() != "1":
+        raise ValueError("DMG volume is missing the Finder custom-icon flag")
+    print("Verified DMG volume icon: LogNeko artwork and Finder custom-icon flag.")
+
+
 def smoke_app(app: Path, version: str, target: str) -> None:
     system, arch, _ = TARGETS[target]
     if system == "Darwin":
@@ -199,6 +212,7 @@ def stage(version: str, target: str) -> Path:
             mount.mkdir()
             run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(installer)])
             try:
+                verify_macos_volume_icon(mount)
                 verify_distribution(installer, mount / "LogNeko.app")
                 smoke_app(mount / "LogNeko.app", version, target)
             finally:

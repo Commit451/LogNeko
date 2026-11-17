@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -78,6 +79,16 @@ compose.desktop {
 // Compose/jpackage sign nested libraries and the runtime using the same identity.
 val macAppImage = layout.buildDirectory.dir("compose/binaries/main/app/LogNeko.app").get().asFile
 if (isMac) {
+    // Compose passes --icon when creating the app, but omits it when packaging
+    // that existing --app-image. jpackage then uses Java's mascot for the DMG
+    // volume (including Finder's title-bar icon), independently of the app icon.
+    tasks.withType<AbstractJPackageTask>().configureEach {
+        if (targetFormat == TargetFormat.Dmg) {
+            freeArgs.add("--icon")
+            freeArgs.add(iconFile.map { "\"${it.asFile.absolutePath}\"" })
+        }
+    }
+
     tasks.matching { it.name == "createDistributable" }.configureEach {
         val image = macAppImage // Capture a File, not the Gradle script object.
         val marketingVersion = displayVersion

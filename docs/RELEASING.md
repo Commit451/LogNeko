@@ -101,6 +101,20 @@ Notarization receipts and Apple's validation logs are retained in `build/reports
 
 ## Local validation
 
+### macOS installer icon
+
+The mounted DMG's Finder title-bar/volume icon is separate from the contained
+application's icon. Both use `desktopApp/icons/logneko.icns`. Compose supplies
+`--icon` when creating the app image but omits it when packaging an existing app
+image, so the DMG tasks explicitly pass the same icon to jpackage. Without this,
+the installer volume falls back to Java's mascot even though the app looks correct.
+
+Release staging checks the mounted `.VolumeIcon.icns` against the source artwork
+and requires Finder's custom-icon flag on the volume. This runs for both Mac
+architectures, without modifying the signed/notarized installer.
+
+### Commands
+
 ```sh
 python3 -m unittest discover -s scripts -p 'test_release*.py' -v
 actionlint .github/workflows/release.yml
