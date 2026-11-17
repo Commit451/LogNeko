@@ -40,8 +40,8 @@ class PullRequestWorkflowTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.workflow)
         self.assertIn("persist-credentials: false", self.workflow)
         self.assertIn("cache-read-only: true", self.workflow)
-        self.assertIn("LOGNEKKO_REQUIRE_SIGNING: 'false'", self.workflow)
-        for name in ("LOGNEKKO_SIGNING_IDENTITY", "LOGNEKKO_SIGNING_KEYCHAIN",
+        self.assertIn("LOGNEKO_REQUIRE_SIGNING: 'false'", self.workflow)
+        for name in ("LOGNEKO_SIGNING_IDENTITY", "LOGNEKO_SIGNING_KEYCHAIN",
                      "LOGCAT_TEST_ADB", "LOGCAT_TEST_SERIAL", "LOGCAT_TEST_FIXTURE_APK"):
             self.assertIn(f"{name}: ''", self.workflow)
 

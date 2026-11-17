@@ -15,7 +15,7 @@ import release
 class MacReleaseTests(unittest.TestCase):
     def setUp(self):
         scratch = os.environ.get("RUNNER_TEMP") or os.environ.get("TMPDIR") or release.ROOT / "build"
-        self.temporary = tempfile.TemporaryDirectory(prefix="lognekko-mac-unit-", dir=scratch)
+        self.temporary = tempfile.TemporaryDirectory(prefix="logneko-mac-unit-", dir=scratch)
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.dmg = self.root / "fixture.dmg"
@@ -88,7 +88,7 @@ class MacReleaseTests(unittest.TestCase):
             mac.setup()
             self.assertIn(["security", "list-keychains", "-d", "user", "-s", "/existing.keychain-db", str(directory / "signing.keychain-db")], [call.args[0] for call in run.call_args_list])
             self.assertNotIn("fixture-password", environment_file.read_text())
-            self.assertIn("LOGNEKKO_REQUIRE_SIGNING=true", environment_file.read_text())
+            self.assertIn("LOGNEKO_REQUIRE_SIGNING=true", environment_file.read_text())
             self.assertFalse((directory / "certificate.p12").exists())
 
     def notary_fixture(self, status):
@@ -150,7 +150,7 @@ class MacReleaseTests(unittest.TestCase):
                 mac.verify_distribution(self.dmg, self.root / "fixture.app")
 
     def test_outer_dmg_is_explicitly_signed_with_a_timestamp(self):
-        environment = {"LOGNEKKO_SIGNING_IDENTITY": f"Fixture ({mac.EXPECTED_TEAM})", "LOGNEKKO_SIGNING_KEYCHAIN": "/fixture.keychain"}
+        environment = {"LOGNEKO_SIGNING_IDENTITY": f"Fixture ({mac.EXPECTED_TEAM})", "LOGNEKO_SIGNING_KEYCHAIN": "/fixture.keychain"}
         with patch.dict(os.environ, environment, clear=True), patch.object(mac, "run_tool") as run, patch.object(mac, "verify_signature") as verify:
             mac.sign_disk_image(self.dmg)
             command = run.call_args.args[0]
@@ -165,7 +165,7 @@ class MacReleaseTests(unittest.TestCase):
         self.assertLess(workflow.index("macos_release.py setup"), workflow.index("- name: Test and package macOS"))
         self.assertLess(workflow.index("macos_release.py notarize"), workflow.index("python scripts/release.py stage"))
         self.assertIn("if: always() && runner.os == 'macOS'\n        run: python scripts/macos_release.py cleanup", workflow)
-        self.assertIn("LOGNEKKO_REQUIRE_SIGNING: 'true'", workflow)
+        self.assertIn("LOGNEKO_REQUIRE_SIGNING: 'true'", workflow)
         self.assertIn("if: failure() && runner.os == 'macOS'", workflow)
         self.assertIn("name: notarization-retry-${{ matrix.target }}", workflow)
         notes = release.install_notes("0.0.3")

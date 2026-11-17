@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 /** Identity is captured per row; resolved rows are never reassigned after PID reuse. */
 data class ProcessIdentity(val pid: Int, val uid: Int, val name: String, val startedAtMillis: Long?)

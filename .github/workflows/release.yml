@@ -119,7 +119,7 @@ jobs:
       - name: Test and package macOS
         if: runner.os == 'macOS'
         env:
-          LOGNEKKO_REQUIRE_SIGNING: 'true'
+          LOGNEKO_REQUIRE_SIGNING: 'true'
         run: ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --console=plain
       - name: Test and package Windows
         if: runner.os == 'Windows'

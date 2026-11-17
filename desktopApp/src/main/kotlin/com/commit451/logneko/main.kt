@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -13,7 +13,7 @@ import java.util.prefs.Preferences
 
 fun main(args: Array<String>) {
     if (args.contentEquals(arrayOf("--version"))) {
-        println("LogNekko ${AppVersion.NAME}")
+        println("LogNeko ${AppVersion.NAME}")
         return
     }
     launchUi()
@@ -41,7 +41,7 @@ private fun launchUi() = application {
     }
     Window(
         onCloseRequest = { controller.close(); exitApplication() },
-        title = "LogNekko",
+        title = "LogNeko",
         state = rememberWindowState(width = 1280.dp, height = 820.dp),
     ) {
         window.minimumSize = Dimension(1060, 640)

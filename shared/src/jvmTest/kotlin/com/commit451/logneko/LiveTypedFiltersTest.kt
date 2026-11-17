@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.input.key.Key
@@ -16,7 +16,7 @@ import kotlin.test.*
 /** A real installed fixture supplies distinct main/worker processes and an actual Java crash. */
 class LiveTypedFiltersTest {
     @get:Rule val compose = createComposeRule()
-    private val packageName = "com.commit451.lognekko.testfixture"
+    private val packageName = "com.commit451.logneko.testfixture"
 
     @Test fun everyTypedFilterWorksAgainstRealDeviceMetadataAndLogRecords() {
         val adb = System.getenv("LOGCAT_TEST_ADB").orEmpty()
@@ -78,7 +78,7 @@ class LiveTypedFiltersTest {
             filter("is:crash package:mine message:$token")
             command("shell", "am", "broadcast", "-n", "$packageName/.CrashReceiver", "--es", "token", token)
             compose.waitUntil(20_000) { app.state.value.visible.any { it.isCrash } }
-            assertTrue(app.state.value.visible.any { it.tag == "AndroidRuntime" && it.message.contains("Expected LogNekko fixture crash") })
+            assertTrue(app.state.value.visible.any { it.tag == "AndroidRuntime" && it.message.contains("Expected LogNeko fixture crash") })
 
             filter("package:mine tag:FixtureAlpha tag:FixtureBeta message:$token")
             compose.waitUntil(5000) { app.state.value.visible.size == 3 }

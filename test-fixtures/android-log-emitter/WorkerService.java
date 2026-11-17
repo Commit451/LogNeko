@@ -1,4 +1,4 @@
-package com.commit451.lognekko.testfixture;
+package com.commit451.logneko.testfixture;
 
 import android.app.Service;
 import android.content.Intent;

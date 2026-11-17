@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*

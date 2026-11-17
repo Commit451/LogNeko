@@ -25,13 +25,13 @@ All platform builds must pass before publishing. The final job creates a **draft
 
 Every release includes Java, the application, and its dependencies:
 
-- **macOS Apple Silicon:** `LogNekko-<version>-macos-arm64.dmg`
-- **macOS Intel:** `LogNekko-<version>-macos-x64.dmg`
-- **Windows x64:** `LogNekko-<version>-windows-x64.msi` and a portable `.zip`
-- **Linux x64:** `LogNekko-<version>-linux-x64.deb` and a portable `.tar.gz`
+- **macOS Apple Silicon:** `LogNeko-<version>-macos-arm64.dmg`
+- **macOS Intel:** `LogNeko-<version>-macos-x64.dmg`
+- **Windows x64:** `LogNeko-<version>-windows-x64.msi` and a portable `.zip`
+- **Linux x64:** `LogNeko-<version>-linux-x64.deb` and a portable `.tar.gz`
 - **SHA256SUMS** and **INSTALL.md**
 
-Users still need their own Android SDK Platform-Tools (`adb`) and an authorized device/emulator. The Windows MSI is a per-user install with a stable upgrade UUID; Linux DEB metadata uses the lowercase package name `lognekko`. Portable archives must be extracted in full: do not move the native launcher away from its bundled runtime and libraries.
+Users still need their own Android SDK Platform-Tools (`adb`) and an authorized device/emulator. The Windows MSI is a per-user install with a stable upgrade UUID; Linux DEB metadata uses the lowercase package name `logneko`. Portable archives must be extracted in full: do not move the native launcher away from its bundled runtime and libraries.
 
 The workflow uses explicit standard hosted runners: `macos-15`, `macos-15-intel`, `windows-2025`, and `ubuntu-24.04`. Action dependencies are pinned to full commit SHAs. Installer builds are unminified Compose distributions, retaining the same runtime behavior as the locally verified app.
 
@@ -47,9 +47,11 @@ Manual runs build and verify all platforms but **cannot publish a release or cre
 
 ## Version handling
 
-The application bundle ID and Kotlin package are **`com.commit451.lognekko`**; the desktop entry point is `com.commit451.lognekko.MainKt`. Release verification checks both the actual macOS bundle identifier and packaged launcher configuration. The displayed app name remains **LogNekko**.
+The application bundle ID and Kotlin package are **`com.commit451.logneko`**; the desktop entry point is `com.commit451.logneko.MainKt`. Release verification checks both the actual macOS bundle identifier and packaged launcher configuration. The displayed app name is **LogNeko**.
 
-This replaces the earlier `com.commit451.logcat` bundle identity, so macOS treats it as a different app identity. The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, My packages, and saved filters. That compatibility storage path is not the bundle ID. Older published downloads are unchanged; the new identity takes effect in release **0.0.3**.
+The single-k identity is an unreleased change after **0.0.3**; existing tags and published downloads keep their original identities and filenames. macOS treats the renamed bundle as a different app, so an older installed copy may remain alongside `LogNeko.app`. The Linux package is now `logneko`; remove an older package separately if needed. The Windows upgrade UUID remains unchanged.
+
+The existing Java Preferences storage path `com/commit451/logcat` is deliberately retained to preserve the saved ADB path, My packages, and saved filters. That compatibility storage path is not the bundle ID. The existing Commit 451 Developer ID certificate and Apple notarization credentials are reused; a product rename does not require new certificates or account-holder setup. Each newly built DMG is still signed and notarized independently.
 
 The tag controls the in-app label, `--version` output, native package versions, asset filenames, and checksums. `gradle.properties` supplies the local development default. Override it for a local packaging check with:
 
@@ -70,7 +72,7 @@ JDK 21's macOS packager rejects zero-major versions. The internal macOS version 
 
 ### Required GitHub Actions secrets
 
-Configure these for the LogNekko repository, supplying values through secure files/stdin rather than committing credentials:
+Configure these for the LogNeko repository, supplying values through secure files/stdin rather than committing credentials:
 
 - `MACOS_CERTIFICATE_P12`: base64-encoded, password-encrypted PKCS#12 containing the **Developer ID Application** certificate, its matching private key, and Apple intermediate certificate.
 - `MACOS_CERTIFICATE_PASSWORD`: that PKCS#12 password.

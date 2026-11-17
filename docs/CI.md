@@ -11,15 +11,15 @@ The PR job has only `contents: read`, does not reference repository secrets, and
 
 ## Approval status: public activation is pending
 
-**LogNekko is intentionally still private. The public-fork approval setting is pending, not enabled by this YAML.** Its existing private-fork policy has workflow execution from fork pull requests disabled; this setup does not enable private forks or change token/secret-sharing settings. Same-repository team PRs can run tests normally.
+**LogNeko is intentionally still private. The public-fork approval setting is pending, not enabled by this YAML.** Its existing private-fork policy has workflow execution from fork pull requests disabled; this setup does not enable private forks or change token/secret-sharing settings. Same-repository team PRs can run tests normally.
 
-GitHub rejects the public contributor-approval API while a repository is private with `Fork PR approval is not allowed for private repositories.` Before accepting outside contributions after making LogNekko public, enable **Require approval for all external contributors**. Do not assume GitHub's default first-time-contributor policy provides the same protection.
+GitHub rejects the public contributor-approval API while a repository is private with `Fork PR approval is not allowed for private repositories.` Before accepting outside contributions after making LogNeko public, enable **Require approval for all external contributors**. Do not assume GitHub's default first-time-contributor policy provides the same protection.
 
 This approval applies to outside contributors under GitHub's membership/permission rules. Repository owners, trusted collaborators and organization members are not all forced through this outside-contributor gate. Requiring approval for every internal PR would be a different setup.
 
 ### Activation checklist after the visibility change
 
-1. Change **only LogNekko's** visibility when its owner explicitly requests it. Keep credential/signing repositories private and do not copy their contents into this repository.
+1. Change **only LogNeko's** visibility when its owner explicitly requests it. Keep credential/signing repositories private and do not copy their contents into this repository.
 2. Open **Settings → Actions → General → Approval for running fork pull request workflows from contributors**.
 3. Select **Require approval for all external contributors** and save.
 4. Read the setting back and check that it reports `all_external_contributors`.
@@ -29,11 +29,11 @@ An administrator can set and verify the policy with:
 
 ```sh
 gh api --method PUT \
-  repos/Commit451/LogNekko/actions/permissions/fork-pr-contributor-approval \
+  repos/Commit451/LogNeko/actions/permissions/fork-pr-contributor-approval \
   -f approval_policy=all_external_contributors
 
 gh api \
-  repos/Commit451/LogNekko/actions/permissions/fork-pr-contributor-approval \
+  repos/Commit451/LogNeko/actions/permissions/fork-pr-contributor-approval \
   --jq .approval_policy
 ```
 

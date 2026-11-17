@@ -1,10 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Rename the app, repository, package/bundle ID, native launchers, icons, test fixture, and release tooling to **LogNeko** / `com.commit451.logneko`.
+- Reuse the existing Apple signing and notarization credentials and preserve saved ADB/filter settings.
+- Keep published releases and Git history unchanged; the new name applies to future builds.
+
 ## 0.0.3
 
 - Sign macOS downloads with Commit 451 LLC's Developer ID, notarize them with Apple, and staple each DMG's ticket.
 - Require Gatekeeper acceptance before release publication; never fall back to unsigned macOS release builds.
-- Correct the application bundle ID and Kotlin package to `com.commit451.lognekko`.
+- Correct the application bundle ID and Kotlin package (the exact historical identity is preserved in the release tag).
 - Keep existing saved settings when changing the app identity.
 
 ## 0.1.0

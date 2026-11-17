@@ -11,7 +11,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "desktopApp/build/compose/binaries/main/app/LogNekko.app"
+APP = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "desktopApp/build/compose/binaries/main/app/LogNeko.app"
 REPORTS = ROOT / "build/reports"
 REPORTS.mkdir(parents=True, exist_ok=True)
 
@@ -32,7 +32,7 @@ for key in ("JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT"):
 environment["PATH"] = "/usr/bin:/bin"
 children = []
 with (REPORTS / "packaged-launch.log").open("w") as output:
-    process = subprocess.Popen([str(APP / "Contents/MacOS/LogNekko")], env=environment, stdout=output, stderr=subprocess.STDOUT)
+    process = subprocess.Popen([str(APP / "Contents/MacOS/LogNeko")], env=environment, stdout=output, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -44,7 +44,7 @@ with (REPORTS / "packaged-launch.log").open("w") as output:
             time.sleep(0.2)
         assert children, "Packaged app did not discover ADB and start a logcat reader"
         open_files = subprocess.check_output(["/usr/sbin/lsof", "-p", str(process.pid), "-Fn"], text=True)
-        bundled_runtime = any("LogNekko.app/Contents/runtime/" in line and "libjvm" in line for line in open_files.splitlines())
+        bundled_runtime = any("LogNeko.app/Contents/runtime/" in line and "libjvm" in line for line in open_files.splitlines())
         assert bundled_runtime, "App did not load its own bundled Java runtime"
         time.sleep(2)
         assert process.poll() is None, "Packaged app exited after connecting"

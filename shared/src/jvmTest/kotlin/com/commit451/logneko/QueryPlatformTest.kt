@@ -1,4 +1,4 @@
-package com.commit451.lognekko
+package com.commit451.logneko
 
 import java.io.ByteArrayInputStream
 import java.io.EOFException
@@ -48,7 +48,7 @@ class QueryPlatformTest {
         assertTrue(compileQueryPattern("(?<=request )finished", false).contains("request finished"))
     }
     @Test fun settingsPersistExplicitQueriesAndDoNotDeleteOtherPreferences() {
-        val node = Preferences.userRoot().node("com/commit451/lognekko-tests/${UUID.randomUUID()}")
+        val node = Preferences.userRoot().node("com/commit451/logneko-tests/${UUID.randomUUID()}")
         try {
             node.put("adbPath", "keep-this-path")
             val settings = DesktopFilterSettings(node)
