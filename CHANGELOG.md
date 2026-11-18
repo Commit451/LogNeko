@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.9
+
+- Remove click-to-open log details: plain clicks no longer reveal UI or implicitly copy a whole record.
+- Keep text selection following wheel/trackpad scrolling while the mouse button is held, including partial endpoints and offscreen messages in both directions.
+- Verify multi-message dragging, edge auto-scroll, and exact Copy with soft wrapping both off and on.
+
 ## 0.0.8
 
 - Automatically remember the active filter query and Match case between launches, without requiring a named Save.

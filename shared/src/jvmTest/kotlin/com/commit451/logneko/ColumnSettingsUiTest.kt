@@ -95,7 +95,7 @@ class ColumnSettingsUiTest {
         } finally { controller.close() }
     }
 
-    @Test fun hiddenColumnsReleaseSpaceAndFilteringDetailsAndCopyKeepFullRecord() {
+    @Test fun hiddenColumnsReleaseSpaceAndFilteringAndWholeRecordCopyKeepFullRecord() {
         val controller = LogcatController(gateway)
         var copied = ""
         try {
@@ -115,9 +115,9 @@ class ColumnSettingsUiTest {
             assertNull(record().logColumnText(LogColumn.MESSAGE))
             compose.onNodeWithTag("search").performTextInput("message:\"Synthetic fixture message\"")
             compose.waitUntil { controller.state.value.filter.search.isNotEmpty() && controller.state.value.visible.size == 1 }
-            compose.onNodeWithTag("log-0").performClick()
-            compose.onNodeWithTag("log-detail").assertTextEquals(row.message)
-            compose.onNodeWithTag("copy-log").performClick()
+            compose.onNodeWithTag("log-list").selectAllLogRecords()
+            compose.onNodeWithTag("log-detail").assertDoesNotExist()
+            compose.onNodeWithTag("copy-selection").performClick()
             assertEquals(row.asText(), copied)
         } finally { controller.close() }
     }
@@ -147,8 +147,8 @@ class ColumnSettingsUiTest {
             assertColumns(LogColumn.defaults)
             assertTrue(header(LogColumn.TIME).fetchSemanticsNode().boundsInRoot.width < datedTimeWidth)
             assertTrue(record().logColumnBounds(LogColumn.MESSAGE).width > datedMessageWidth)
-            compose.onNodeWithTag("log-0").performClick()
-            compose.onNodeWithTag("copy-log").performClick()
+            compose.onNodeWithTag("log-list").selectAllLogRecords()
+            compose.onNodeWithTag("copy-selection").performClick()
             assertEquals(row.asText(), copied)
             assertEquals(row.timestamp, controller.state.value.visible.single().timestamp)
             ImageIO.write(compose.onRoot().captureToImage().toAwtImage(), "png", File("build/reports/time-only.png"))

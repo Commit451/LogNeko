@@ -54,7 +54,7 @@ remain newlines in both modes: with wrapping off, continuation lines are padded
 to align beneath the message; with wrapping on, only the original indentation is
 retained. JSON is not automatically pretty-printed. Tags and package names use
 Studio-style middle shortening at 23 and 35 characters respectively; full captured
-values remain available to filtering, details, and whole-record Copy.
+values remain available to filtering and whole-record Copy.
 
 As a safety guard, a visible logical line over 100,000 characters (including its
 formatted header) forces wrapping for the view. The UI explains this and disables
@@ -72,17 +72,22 @@ not a pixel-identical clone of the IntelliJ editor.
   column padding and, when wrapping is off, continuation-line alignment padding.
   Visual soft wraps never add newlines to Copy; Unicode and captured data are not
   rewritten. Use whole-record Copy for the complete original record.
-- Scroll to any part of a large message, or hold the pointer at the top/bottom edge
-  while dragging to extend the selection vertically. In unwrapped mode, holding
-  at the left/right edge also scrolls and extends a text selection horizontally.
+- Keep the mouse button held and use the **scroll wheel / trackpad** to extend a
+  text selection through additional messages. The highlight follows the text under
+  the pointer even while the mouse stays still, and Copy includes all intermediate
+  messages that have scrolled offscreen. Holding the pointer at the top/bottom edge
+  also auto-scrolls. In unwrapped mode, holding at the left/right edge scrolls and
+  extends the selection horizontally.
 - **Drag in the left margin** for complete-record selection. Copy then includes
   full records in display order, even offscreen rows and fields hidden by column
   settings. Text selection instead copies displayed fields with their rendered
   spacing and newlines between records; hidden fields are never inserted.
 - **Shift-click** extends the selection from its anchor. **⌘A / Ctrl+A** while the
   log list is focused selects all matching records, not just the visible viewport.
-- **Escape** or **Deselect** clears the range. An ordinary click still opens a
-  single record's details; dragging never opens the detail panel.
+- **Clicking a log never opens details, a popup, or another panel.** A plain click
+  clears an existing selection and sets its next Shift-click anchor; it does not
+  select or implicitly copy the entire record. **Escape** or **Deselect** also
+  clears the range. Only an actual selection is copied.
 
 Capture continues during selection, but Follow temporarily stops moving the view
 until you deselect. New records do not expand the selection. Changing the filter
@@ -138,7 +143,7 @@ Open **Settings** (the gear in the top-right) to show or hide **Time**, **Level*
 **PID / TID**, **Tag**, **Package**, and **Message** using individual switches.
 PID / TID is hidden by default; the other columns start visible. Changes apply
 immediately and are remembered between launches. Hiding a column only changes
-the table: filtering, captured logs, row details, and whole-record Copy still use
+the table: filtering, captured logs, and whole-record Copy still use
 the full record. Character-based Copy uses only the highlighted displayed text.
 
 Under **Time**, the **Include date** switch chooses between `MM-dd HH:mm:ss.SSS`

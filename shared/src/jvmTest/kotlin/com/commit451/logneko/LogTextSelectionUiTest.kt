@@ -29,7 +29,7 @@ class LogTextSelectionUiTest {
     private fun entry(id: Int, text: String) = LogEntry(id.toLong(), "11-17 12:34:56.123456", 451, 452,
         LogLevel.INFO, "SyntheticJson", text, packageName = "synthetic.example", processName = "synthetic.example:worker")
 
-    private fun withLogs(messages: List<String> = listOf(message), block: (LogcatController) -> Unit) =
+    private fun withLogs(messages: List<String> = listOf(message), softWrap: Boolean = true, block: (LogcatController) -> Unit) =
         runDesktopComposeUiTest(width = 1060, height = 640) {
             compose = this
             val gateway = object : AdbGateway {
@@ -42,7 +42,7 @@ class LogTextSelectionUiTest {
                 }
                 override suspend fun clear(adb: String, serial: String) = Unit
             }
-            val controller = LogcatController(gateway, initialSoftWrap = true)
+            val controller = LogcatController(gateway, initialSoftWrap = softWrap)
             try {
                 controller.toggleFollow()
                 setContent { App(controller, onCopy = { clipboard.setContents(StringSelection(it), null) }) }
@@ -77,6 +77,88 @@ class LogTextSelectionUiTest {
     private fun copy(key: Key = Key.MetaLeft): String {
         compose.onNodeWithTag("log-list").performKeyInput { keyDown(key); pressKey(Key.C); keyUp(key) }
         return clipboard.getData(DataFlavor.stringFlavor) as String
+    }
+
+    @Test fun clickingTextNeverOpensDetailsOrCopiesAnUnselectedRecord() = withLogs {
+        clipboard.setContents(StringSelection("unchanged"), null)
+        val before = compose.onNodeWithTag("log-list").fetchSemanticsNode().boundsInRoot
+        val position = caret(0, message.indexOf("Synthetic"))
+        compose.onNodeWithTag("log-list").performMouseInput { click(position) }
+        compose.onNodeWithTag("log-detail").assertDoesNotExist()
+        compose.onNodeWithTag("log-identity").assertDoesNotExist()
+        compose.onNodeWithTag("copy-log").assertDoesNotExist()
+        compose.onNodeWithTag("copy-selection").assertDoesNotExist()
+        compose.onNodeWithTag("log-0").assertIsNotSelected().assertHasNoClickAction()
+        assertEquals(before, compose.onNodeWithTag("log-list").fetchSemanticsNode().boundsInRoot)
+        assertEquals("unchanged", copy(), "A plain click must not copy hidden whole-record text")
+        drag(caret(0, 1), caret(0, 7))
+        assertEquals(message.substring(1, 7), copy())
+        compose.onNodeWithTag("log-list").performMouseInput { click(position) }
+        compose.onNodeWithTag("copy-selection").assertDoesNotExist()
+        assertEquals(message.substring(1, 7), copy(), "Clicking clears selection without changing the clipboard")
+    }
+
+    @Test fun wheelScrollingWhileDraggingSelectsAcrossOffscreenMessagesInBothDirections() {
+        val texts = List(100) { "prefix record $it suffix" + if (it % 7 == 5) "\n    continuation 日本語 🐈 $it" else "" }
+        for (softWrap in listOf(false, true)) withLogs(texts, softWrap = softWrap) { controller ->
+            LogColumn.entries.filter { it != LogColumn.MESSAGE }.forEach { controller.setColumnVisible(it, false) }
+            compose.waitUntil { controller.state.value.visibleColumns == setOf(LogColumn.MESSAGE) }
+            val start = caret(0, 7)
+            val end = caret(2, 13)
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithTag("log-list").performMouseInput { moveTo(start); press(); moveTo(end, delayMillis = 100) }
+                repeat(4) {
+                    compose.onNodeWithTag("log-list").performMouseInput { scroll(10f) }
+                    compose.mainClock.advanceTimeBy(400)
+                }
+                assertTrue(selectedRowIds().any { it > 10 }, "Highlight must follow wheel scrolling before the mouse is released")
+            } finally {
+                // No mouse move after the wheel: the endpoint must already track layout.
+                compose.onNodeWithTag("log-list").performMouseInput { release() }
+                compose.mainClock.autoAdvance = true
+            }
+            compose.waitForIdle()
+            cell(0).assertDoesNotExist()
+            val lastId = selectedRowIds().max()
+            assertTrue(lastId > 10, "Wheel must scroll while the primary button stays down (softWrap=$softWrap)")
+            val lastRange = cell(lastId).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+            val expected = listOf(texts[0].drop(7)) + texts.subList(1, lastId) + texts[lastId].take(lastRange.end)
+            assertEquals(expected.joinToString("\n"), copy())
+            compose.onNodeWithTag("copy-selection").performClick()
+            assertEquals(expected.joinToString("\n"), clipboard.getData(DataFlavor.stringFlavor))
+            compose.onNodeWithTag("log-detail").assertDoesNotExist()
+            val screenshot = File("build/reports/multi-message-drag-${if (softWrap) "wrapped" else "unwrapped"}.png").apply { parentFile.mkdirs() }
+            ImageIO.write(compose.onNodeWithTag("console").captureToImage().toAwtImage(), "png", screenshot)
+
+            // Prepare a later viewport, then exercise real upward wheel input mid-drag.
+            compose.onNodeWithTag("log-list").performScrollToIndex(70)
+            val reverseStart = caret(72, 13)
+            val reverseEnd = caret(71, 7)
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithTag("log-list").performMouseInput { moveTo(reverseStart); press(); moveTo(reverseEnd, delayMillis = 100) }
+                repeat(4) {
+                    compose.onNodeWithTag("log-list").performMouseInput { scroll(-10f) }
+                    compose.mainClock.advanceTimeBy(400)
+                }
+                assertTrue(selectedRowIds().any { it < 60 }, "Upward scrolling must extend the highlight before release")
+            } finally {
+                compose.onNodeWithTag("log-list").performMouseInput { release() }
+                compose.mainClock.autoAdvance = true
+            }
+            compose.waitForIdle()
+            cell(72).assertDoesNotExist()
+            val firstId = selectedRowIds().min()
+            assertTrue(firstId < 60, "Upward wheel must extend the same held selection")
+            val firstRange = cell(firstId).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+            val reverseExpected = listOf(texts[firstId].drop(firstRange.start)) + texts.subList(firstId + 1, 72) + texts[72].take(13)
+            assertEquals(reverseExpected.joinToString("\n"), copy(Key.CtrlLeft))
+        }
+    }
+
+    private fun selectedRowIds() = compose.onAllNodes(isSelected()).fetchSemanticsNodes().mapNotNull {
+        if (it.config.contains(SemanticsProperties.TestTag)) it.config[SemanticsProperties.TestTag].removePrefix("log-").toIntOrNull() else null
     }
 
     @Test fun draggingWithinJsonCopiesOnlyTheHighlightedSubstring() = withLogs {
@@ -193,7 +275,7 @@ class LogTextSelectionUiTest {
 
     @Test fun crossRecordTextSelectionKeepsPartialEndpointsAfterLazyRecycling() {
         val texts = List(90) { "Synthetic record $it with exact text" }
-        withLogs(texts) { controller ->
+        for (softWrap in listOf(false, true)) withLogs(texts, softWrap = softWrap) { controller ->
             LogColumn.entries.filter { it != LogColumn.MESSAGE }.forEach { controller.setColumnVisible(it, false) }
             compose.waitUntil { controller.state.value.visibleColumns == setOf(LogColumn.MESSAGE) }
             val start = caret(0, 10)

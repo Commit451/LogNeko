@@ -40,8 +40,8 @@ class BrandingUiTest {
             compose.waitUntil(10_000) { controller.state.value.visible.size == fixtureRows.size }
             compose.onNodeWithText("LogNeko").assertIsDisplayed()
             val selectedId = controller.state.value.visible.last().id
-            compose.onNodeWithTag("log-$selectedId").performClick()
-            compose.onNodeWithTag("copy-log").performClick()
+            compose.onNodeWithTag("log-list").selectAllLogRecords()
+            compose.onNodeWithTag("copy-selection").performClick()
             assertTrue(copied.contains("Synthetic fixture: request timed out"))
             val screenshot = File("build/reports/logneko.png")
             screenshot.parentFile.mkdirs()
@@ -54,7 +54,10 @@ class BrandingUiTest {
             compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithText("LogNeko").assertIsDisplayed()
             compose.onNodeWithTag("log-$selectedId").assertExists()
-            compose.onNodeWithTag("log-detail").assertTextContains("Synthetic fixture: request timed out")
+            compose.onNodeWithTag("log-detail").assertDoesNotExist()
+            compose.onNodeWithTag("selection-count").assertTextEquals("3 selected")
+            compose.onNodeWithTag("copy-selection").performClick()
+            assertTrue(copied.contains("Synthetic fixture: request timed out"))
         } finally { controller.close() }
     }
 }

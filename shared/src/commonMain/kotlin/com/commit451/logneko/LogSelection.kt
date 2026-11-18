@@ -46,7 +46,7 @@ internal class LogSelectionState {
     var pointer by mutableStateOf(Offset.Zero)
     val holdsFollow: Boolean get() = pressed || range != null
 
-    fun inspect(id: Long) { anchorId = id; range = null; textRange = null; textAnchor = null }
+    fun placeAnchor(id: Long, text: LogTextPosition? = null) { anchorId = id; range = null; textRange = null; textAnchor = text }
     fun extend(anchor: Long, end: Long) {
         anchorId = anchor; range = LogRowRange(anchor, end); textRange = null; textAnchor = null
     }
@@ -58,7 +58,7 @@ internal class LogSelectionState {
     }
     fun copyText(rows: List<LogEntry>): String = textRange?.copyText(rows)
         ?: range?.entriesIn(rows)?.joinToString("\n") { it.asText() }
-        ?: rows.firstOrNull { it.id == anchorId }?.asText().orEmpty()
+        ?: ""
     fun clear() { anchorId = null; range = null; textRange = null; textAnchor = null }
     fun reconcile(rows: List<LogEntry>, columns: List<LogColumn>, includeDate: Boolean, softWrap: Boolean) {
         if (anchorId?.let { id -> rows.binarySearchBy(id) { it.id } < 0 } == true ||
@@ -76,7 +76,7 @@ internal class LogSelectionState {
                 } ?: emptyList())
             },
             restore = { saved -> LogSelectionState().apply {
-                saved.firstOrNull()?.let(::inspect)
+                saved.firstOrNull()?.let { placeAnchor(it) }
                 if (saved.size == 2) extend(saved[0], saved[1])
                 if (saved.size == 7) selectText(
                     LogTextPosition(saved[0], saved[2].toInt()), LogTextPosition(saved[1], saved[3].toInt()),
@@ -100,7 +100,7 @@ private fun LazyListState.rowAt(y: Float, clampToEdge: Boolean): Long? {
     return hit?.key as? Long
 }
 
-/** Mouse selection owns primary drags; wheel/touch scrolling and accessible row clicks stay intact. */
+/** Primary mouse input only selects; clicks never open UI or implicitly copy a record. */
 @Composable
 internal fun Modifier.logSelectionInput(
     listState: LazyListState,
@@ -111,8 +111,6 @@ internal fun Modifier.logSelectionInput(
     softWrap: Boolean,
     horizontal: LogHorizontalScroll,
     textLayouts: LogTextLayouts,
-    onInspect: (Long) -> Unit,
-    onRangeSelection: () -> Unit,
     onCopy: (String) -> Unit,
 ): Modifier {
     val focus = remember { FocusRequester() }
@@ -120,8 +118,6 @@ internal fun Modifier.logSelectionInput(
     val currentColumns by rememberUpdatedState(columns)
     val currentIncludeDate by rememberUpdatedState(includeDate)
     val currentSoftWrap by rememberUpdatedState(softWrap)
-    val inspect by rememberUpdatedState(onInspect)
-    val rangeSelection by rememberUpdatedState(onRangeSelection)
     val copy by rememberUpdatedState(onCopy)
     val edge = with(LocalDensity.current) { 32.dp.toPx() }
     val scrollStep = with(LocalDensity.current) { 12.dp.toPx() }
@@ -156,11 +152,14 @@ internal fun Modifier.logSelectionInput(
             if (distance != 0f || horizontalDistance != 0f) {
                 if (distance != 0f) listState.scrollBy(distance * scrollStep)
                 if (horizontalDistance != 0f) horizontal.scrollBy(horizontalDistance * scrollStep)
-                listState.rowAt(y, clampToEdge = true)?.let { id ->
-                    val text = selection.textRange
-                    if (text == null) selection.extend(anchor, id)
-                    else textPosition(selection.pointer, id)?.let { selection.selectText(text.anchor, it, text.columns, text.includeDate, text.softWrap) }
-                }
+            }
+            // Wheel/trackpad scrolling can move records beneath a stationary
+            // mouse anywhere in the viewport, not just in the auto-scroll zone.
+            // Refresh on every held-drag tick, including recycled rows.
+            listState.rowAt(y, clampToEdge = true)?.let { id ->
+                val text = selection.textRange
+                if (text == null) selection.extend(anchor, id)
+                else textPosition(selection.pointer, id)?.let { selection.selectText(text.anchor, it, text.columns, text.includeDate, text.softWrap) }
             }
         }
     }
@@ -180,7 +179,6 @@ internal fun Modifier.logSelectionInput(
                 }
                 (event.isMetaPressed || event.isCtrlPressed) && event.key == Key.A && currentRows.isNotEmpty() -> {
                     selection.extend(currentRows.first().id, currentRows.last().id)
-                    rangeSelection()
                     true
                 }
                 event.key == Key.Escape && selection.range != null -> { selection.clear(); true }
@@ -198,7 +196,7 @@ internal fun Modifier.logSelectionInput(
                 val anchor = if (shift) selection.anchorId?.takeIf { id -> currentRows.binarySearchBy(id) { it.id } >= 0 } ?: start else start
                 val anchorText = if (shift) selection.textAnchor?.takeIf { it.id == anchor }
                     else startText
-                down.consume() // Prevent row clickable/scrollable from interpreting this same gesture.
+                down.consume() // Selection owns this primary drag, not the scrollable.
                 focus.requestFocus()
                 selection.pressed = true
                 selection.pointer = down.position
@@ -207,10 +205,13 @@ internal fun Modifier.logSelectionInput(
                     if (shift) {
                         if (anchorText != null) textPosition(down.position, start)?.let { selection.selectText(anchorText, it, currentColumns, currentIncludeDate, currentSoftWrap) }
                         else selection.extend(anchor, start)
-                        rangeSelection()
                     }
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        // Scroll changes are not drag/release events. Let the lazy
+                        // list and horizontal scroller handle them; the held-drag
+                        // loop above follows the newly positioned text.
+                        if (event.type == PointerEventType.Scroll) continue
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (currentRows.binarySearchBy(anchor) { it.id } < 0) break
                         selection.pointer = change.position
@@ -220,7 +221,6 @@ internal fun Modifier.logSelectionInput(
                         if (!moved && (changedCharacter || (change.position - down.position).getDistance() > viewConfiguration.touchSlop || end != start)) {
                             moved = true
                             selection.dragging = true
-                            rangeSelection()
                         }
                         if (moved) {
                             if (anchorText != null && endText != null) selection.selectText(anchorText, endText, currentColumns, currentIncludeDate, currentSoftWrap)
@@ -229,8 +229,7 @@ internal fun Modifier.logSelectionInput(
                         change.consume()
                         if (!change.pressed || !event.buttons.isPrimaryPressed) {
                             if (!moved && !shift && change.changedToUpIgnoreConsumed()) {
-                                inspect(start)
-                                selection.textAnchor = startText
+                                selection.placeAnchor(start, startText)
                             }
                             if (selection.textRange?.collapsed == true) selection.clear()
                             break

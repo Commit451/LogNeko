@@ -37,7 +37,7 @@ The identity regression tests check native names, icons, Kotlin packages/source 
 
 ![LogNeko rendered by the production Compose UI with explicitly synthetic test data](logneko.png)
 
-`BrandingUiTest` renders the actual app composables, asserts the LogNeko brand, exercises row selection and Copy, opens Settings → ADB setup, and returns to the console with the selected detail intact. The image is captured from the test rendering at `shared/build/reports/logneko.png`; the device and records are explicitly synthetic fixtures, not a real-device capture or an external native-window screenshot. `QueryUiTest` similarly produces the filter-completion screenshot.
+`BrandingUiTest` renders the actual app composables, asserts the LogNeko brand, exercises explicit record selection and Copy, opens Settings → ADB setup, and returns to the console with the selection intact and no details UI. The image is captured from the test rendering at `shared/build/reports/logneko.png`; the device and records are explicitly synthetic fixtures, not a real-device capture or an external native-window screenshot. `QueryUiTest` similarly produces the filter-completion screenshot. Earlier verification sections below describe historical inspection behavior, superseded by the selection-only console.
 
 ## Full-window settings and compact console
 
@@ -299,6 +299,37 @@ Both removed their helpers and preserved the pre-existing server. The bundle
 contains DataStore 1.3.0 and the new repository/owner, but no test-only writer or
 process driver. These smoke tests used `--no-device`; they do not establish
 live-device capture. No release or notarization was performed.
+
+## Selection-only console and multi-message drag scrolling
+
+The selection-only changes passed **248 JVM/Compose tests with zero failures or
+errors**, with **two opt-in live-device tests skipped**. All **51 Python release
+tests**, workflow lint, Gradle `build`, and `:desktopApp:createDistributable` passed.
+
+The new click and held-wheel assertions failed against the previous implementation
+before the change. `LogTextSelectionUiTest` now verifies that clicking text exposes
+no details/identity panel or click action, leaves the viewport unchanged, and does
+not copy an unselected record. Real downward and upward wheel events are injected
+while the primary mouse button remains held in the middle of the viewport. The
+test asserts that highlights extend **before release**, then checks keyboard and
+button Copy against the exact text, including partial first/last messages, Unicode,
+hard newlines, and intermediate records recycled out of the lazy viewport.
+
+These wheel cases and cross-message edge auto-scroll run with wrapping both off
+and on. Existing tests retain coverage for giant multiline messages, horizontal
+selection/scrolling, Shift-click, Select All, Settings restoration, filter changes,
+buffer eviction, Follow, and selection colors in both themes. Updated live-device
+suites no longer expect an inspector, but were not executed in this local run.
+
+Synthetic production-UI captures are `shared/build/reports/multi-message-drag-unwrapped.png`
+and `multi-message-drag-wrapped.png`; the main branding image also contains no
+inspector. They are not screenshots of real-device logs or an external native window.
+
+The local macOS app passed strict ad-hoc signature verification, bundled
+`--version` with JAVA_HOME unset and an empty PATH, and the packaged window-close
+smoke test with an isolated app-owned ADB server. Owned helpers stopped and the
+pre-existing server survived. That smoke used `--no-device`, so it proves packaged
+startup/shutdown rather than live capture. No new release was published.
 
 ## Native package verification
 

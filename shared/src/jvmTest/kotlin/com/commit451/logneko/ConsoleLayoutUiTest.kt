@@ -162,7 +162,7 @@ class ConsoleLayoutUiTest {
             start(controller)
             compose.onNodeWithTag("search").performTextInput("tag:SyntheticTag level:WARN")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
-            compose.onNodeWithTag("log-0").performClick()
+            compose.onNodeWithTag("log-list").selectAllLogRecords()
             compose.onNodeWithTag("pause").performClick()
             compose.onNodeWithText("Follow").performClick()
             compose.waitUntil { controller.state.value.paused && !controller.state.value.follow }
@@ -173,7 +173,9 @@ class ConsoleLayoutUiTest {
             assertEquals(1, controller.state.value.visible.size, "Paused snapshot is still frozen")
             compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithTag("search").assertTextContains("tag:SyntheticTag level:WARN")
-            compose.onNodeWithTag("log-detail").assertTextEquals(row.message)
+            compose.onNodeWithTag("log-detail").assertDoesNotExist()
+            compose.onNodeWithTag("selection-count").assertTextEquals("1 selected")
+            compose.onNodeWithTag("log-0").assertIsSelected()
             compose.onNodeWithTag("pause").assertTextEquals("Resume").performClick()
             compose.waitUntil { controller.state.value.visible.size == 2 }
             assertFalse(controller.state.value.follow)

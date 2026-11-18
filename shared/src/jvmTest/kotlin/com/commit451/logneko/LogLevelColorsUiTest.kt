@@ -43,7 +43,7 @@ class LogLevelColorsUiTest(private val dark: Boolean, private val level: LogLeve
         }
     }
 
-    @Test fun severityColorsReachMessagesAndDetailsWithWrappingAndHiddenMetadata() = runDesktopComposeUiTest(width = 1060, height = 640) {
+    @Test fun severityColorsSurviveSelectionWrappingAndHiddenMetadataWithoutDetailsUi() = runDesktopComposeUiTest(width = 1060, height = 640) {
         val fixture = LogEntry(0, "11-17 12:00:00.123", 451, 452, level, "SyntheticColor",
             "Synthetic ${level.label} message " + "continued text ".repeat(24) + "\n    second line",
             packageName = "synthetic.example")
@@ -80,11 +80,13 @@ class LogLevelColorsUiTest(private val dark: Boolean, private val level: LogLeve
             }
             assertRecordColors()
             assertEquals(2, record.logLayout().lineCount, "Hard newlines remain intact before soft wrapping")
-            onNodeWithTag("log-0").performClick().assertIsSelected()
+            onNodeWithTag("log-0").performMouseInput { click() }
+            onNodeWithTag("log-0").assertIsNotSelected()
+            onNodeWithTag("log-detail").assertDoesNotExist()
+            onNodeWithTag("log-list").selectAllLogRecords()
+            onNodeWithTag("log-0").assertIsSelected()
             assertRecordColors() // Selecting a row must not replace the severity foreground.
-            val detail = onNodeWithTag("log-detail").assertTextEquals(fixture.message).logLayout()
-            assertTextColor(detail, TextRange(0, detail.layoutInput.text.length), expected, "${level.letter} detail")
-            onNodeWithTag("copy-log").performClick()
+            onNodeWithTag("copy-selection").performClick()
             assertEquals(controller.state.value.visible.single().asText(), copied)
 
             onNodeWithTag("soft-wrap").performClick()
@@ -101,7 +103,7 @@ class LogLevelColorsUiTest(private val dark: Boolean, private val level: LogLeve
             assertNull(record.logLayout().columnRange(LogColumn.LEVEL))
             assertNull(record.logLayout().columnRange(LogColumn.TAG))
             assertRecordColors()
-            onNodeWithTag("log-detail").assertTextEquals(fixture.message)
+            onNodeWithTag("log-detail").assertDoesNotExist()
             if (level == LogLevel.INFO) {
                 val image = File("build/reports/tests/log-colors-${if (dark) "dark" else "light"}.png").apply { parentFile.mkdirs() }
                 ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", image)

@@ -83,8 +83,10 @@ class LiveTypedFiltersTest {
             filter("package=:$packageName tag:FixtureAlpha tag:FixtureBeta message:$token")
             compose.waitUntil(5000) { app.state.value.visible.size == 3 }
             val selected = app.state.value.visible.last()
-            compose.onNodeWithTag("log-${selected.id}").performClick()
-            compose.onNodeWithTag("log-identity").assertTextContains(packageName, substring = true)
+            compose.onNodeWithTag("log-${selected.id}").performMouseInput { click() }
+            compose.onNodeWithTag("log-identity").assertDoesNotExist()
+            assertEquals(packageName, selected.packageName)
+            assertEquals(packageName, compose.onNodeWithTag("log-text-${selected.id}", useUnmergedTree = true).logColumnText(LogColumn.PACKAGE))
             val screenshot = File("build/reports/typed-filters-live.png")
             screenshot.parentFile.mkdirs()
             ImageIO.write(compose.onRoot().captureToImage().toAwtImage(), "png", screenshot)

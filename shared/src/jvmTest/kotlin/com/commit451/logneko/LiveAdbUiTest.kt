@@ -97,9 +97,11 @@ class LiveAdbUiTest {
                 assertEquals("warning", copied, "Exact real-device substring Copy with Soft wrap=$wrap")
             }
             val row = controller.state.value.visible.last()
-            compose.onNodeWithTag("log-${row.id}").performClick()
-            compose.onNodeWithTag("log-detail").assertTextContains("$token-error")
-            compose.onNodeWithTag("copy-log").performClick()
+            compose.onNodeWithTag("log-${row.id}").performMouseInput { click() }
+            compose.onNodeWithTag("log-detail").assertDoesNotExist()
+            assertEquals("warning", copied, "Clicking must not implicitly copy the clicked record")
+            compose.onNodeWithTag("log-list").selectAllLogRecords()
+            compose.onNodeWithTag("copy-selection").performClick()
             assertTrue(copied.contains("$token-error"))
             compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
             val pauseScreenshot = File("build/reports/pause-button.png")
@@ -142,7 +144,7 @@ class LiveAdbUiTest {
             compose.onNodeWithTag("back").performClick()
             compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithTag("search").assertTextContains(token, substring = true)
-            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, whole-row Copy, exact-substring mouse selection and Copy with Soft wrap off/on, single-row inspection, pause/resume, local clear preserved device history, cancel preserved device history, confirmed clear read back empty, post-clear streaming, navigation.")
+            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, whole-row Copy, exact-substring mouse selection and Copy with Soft wrap off/on, click without inspection UI or implicit Copy, pause/resume, local clear preserved device history, cancel preserved device history, confirmed clear read back empty, post-clear streaming, navigation.")
         } finally { controller.close() }
     }
 }

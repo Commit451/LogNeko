@@ -89,12 +89,9 @@ fun App(controller: LogcatController, onCopy: (String) -> Unit = {}) {
 @Composable
 internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onSetup: () -> Unit, onSettings: () -> Unit, onCopy: (String) -> Unit) {
     var clearTarget by remember { mutableStateOf<AdbDevice?>(null) }
-    var selectedId by rememberSaveable(state.selectedSerial) { mutableStateOf<Long?>(null) }
     val selection = rememberSaveable(state.selectedSerial, state.filter, state.visibleColumns.isEmpty(), saver = LogSelectionState.Saver) { LogSelectionState() }
     val selectedRows = selection.range?.entriesIn(state.visible).orEmpty()
-    val inspect: (Long) -> Unit = { selection.inspect(it); selectedId = it }
     val searchFocus = remember { FocusRequester() }
-    val selected = state.visible.firstOrNull { it.id == selectedId }
 
     Column(Modifier.fillMaxSize().testTag("console").onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && (event.isMetaPressed || event.isCtrlPressed)) {
@@ -157,19 +154,7 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
                     TextButton(onClick = { controller.dismissMessage() }) { Text("Dismiss") }
                 }
             }
-            LogTable(state, selectedId, selection, onSelect = inspect, onRangeSelection = { selectedId = null }, onCopy, onSetup, onSettings, modifier = Modifier.weight(1f))
-            if (selected != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 18.dp, vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${selected.level.label.uppercase()}  /  ${selected.tag}  /  PID ${selected.pid ?: "—"}", Modifier.weight(1f), fontFamily = Mono, fontSize = 11.sp, color = levelColor(selected.level))
-                        TextButton(onClick = { onCopy(selected.asText()) }, modifier = Modifier.testTag("copy-log")) { Text("Copy") }
-                        TextButton(onClick = { selectedId = null }) { Text("Close") }
-                    }
-                    Text("Package: ${selected.packageName ?: "unknown"}\nProcess: ${selected.processName ?: "unknown"}   ·   UID: ${selected.uid ?: "—"}", Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("log-identity"), fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SelectionContainer { Text(selected.message, Modifier.fillMaxWidth().heightIn(max = 130.dp).verticalScroll(rememberScrollState()).testTag("log-detail"), fontFamily = Mono, fontSize = 12.sp, color = levelColor(selected.level)) }
-                }
-            }
+            LogTable(state, selection, onCopy, onSetup, onSettings, modifier = Modifier.weight(1f))
         }
     }
     clearTarget?.let { target ->
@@ -207,7 +192,7 @@ private fun Header(onSettings: () -> Unit) {
 private fun SectionLabel(text: String) { Text(text, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
 @Composable
-private fun LogTable(state: LogcatState, selectedId: Long?, selection: LogSelectionState, onSelect: (Long) -> Unit, onRangeSelection: () -> Unit, onCopy: (String) -> Unit, onSetup: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
+private fun LogTable(state: LogcatState, selection: LogSelectionState, onCopy: (String) -> Unit, onSetup: () -> Unit, onSettings: () -> Unit, modifier: Modifier) {
     val listState = rememberLazyListState()
     val textLayouts = remember { LogTextLayouts() }
     val columns = remember(state.visibleColumns) { LogColumn.entries.filter { it in state.visibleColumns } }
@@ -259,7 +244,7 @@ private fun LogTable(state: LogcatState, selectedId: Long?, selection: LogSelect
                         state.connection == Connection.ERROR -> "Couldn't read logs." to "Check the error above, then refresh the device list."
                         state.filter.active -> "No matching logs." to "Try a broader search, a different level, or reset your filters."
                         state.paused -> "View paused." to "Resume to see logs arriving in the background."
-                        else -> "Listening for logs…" to "Drag over text to copy any section with ⌘C / Ctrl+C. Drag in the left margin for whole logs, or click a row to inspect."
+                        else -> "Listening for logs…" to "Drag across messages to select text, then copy with ⌘C / Ctrl+C. Keep dragging at an edge or use the scroll wheel to select beyond the window."
                     }
                     Text(title, style = MaterialTheme.typography.titleLarge)
                     Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -274,16 +259,16 @@ private fun LogTable(state: LogcatState, selectedId: Long?, selection: LogSelect
                     horizontalScrollAxisRange = ScrollAxisRange({ horizontal.offset }, { horizontal.maximum })
                     scrollBy { x, y -> scope.launch { if (!softWrap) horizontal.scrollBy(x); listState.scrollBy(y) }; true }
                 }
-                .logSelectionInput(listState, state.visible, selection, columns, state.includeDateInTime, softWrap, horizontal, textLayouts, onSelect, onRangeSelection, onCopy)) {
+                .logSelectionInput(listState, state.visible, selection, columns, state.includeDateInTime, softWrap, horizontal, textLayouts, onCopy)) {
                 items(state.visible, key = { it.id }) { entry ->
                     val inRange = selection.range?.contains(entry.id) == true
                     val bg = when {
-                        (inRange && selection.textRange == null) || selectedId == entry.id -> MaterialTheme.colorScheme.primaryContainer
+                        inRange && selection.textRange == null -> MaterialTheme.colorScheme.primaryContainer
                         entry.id % 2L == 0L -> MaterialTheme.colorScheme.surfaceContainerLowest
                         else -> MaterialTheme.colorScheme.surface
                     }
-                    Box(Modifier.fillMaxWidth().background(bg).clickable { onSelect(entry.id) }
-                        .semantics { selected = inRange || selectedId == entry.id }
+                    Box(Modifier.fillMaxWidth().background(bg)
+                        .semantics { selected = inRange }
                         .padding(horizontal = 16.dp, vertical = 5.dp).testTag("log-${entry.id}")) {
                         SelectableLogRecord(entry, columns, state.includeDateInTime, softWrap, selection, textLayouts, horizontal, Modifier.fillMaxWidth())
                     }

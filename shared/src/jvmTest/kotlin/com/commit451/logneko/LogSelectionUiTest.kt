@@ -126,7 +126,7 @@ class LogSelectionUiTest {
         assertEquals(1, copies)
     }
 
-    @Test fun ordinaryClickAndSmallJitterStillInspectButHorizontalDragDoesNot() = withLogs {
+    @Test fun ordinaryClickAndSmallJitterOpenNoUiAndCopyOnlyAfterDragging() = withLogs {
         val start = rowPosition(1)
         compose.onNodeWithTag("log-list").performMouseInput {
             moveTo(start)
@@ -134,11 +134,12 @@ class LogSelectionUiTest {
             moveTo(start + Offset(1f, 1f), delayMillis = 25)
             release()
         }
-        compose.onNodeWithTag("log-detail").assertTextEquals(rows[1].message)
+        compose.onNodeWithTag("log-detail").assertDoesNotExist()
+        compose.onNodeWithTag("copy-log").assertDoesNotExist()
+        compose.onNodeWithTag("copy-selection").assertDoesNotExist()
+        compose.onNodeWithTag("log-1").assertIsNotSelected()
         copyWith(Key.MetaLeft)
-        assertEquals(rows[1].asText(), copied())
-        compose.onNodeWithTag("copy-log").performClick()
-        assertEquals(rows[1].asText(), copied())
+        assertEquals(0, copies, "A click is only a selection anchor, not an implicit whole-record Copy")
         val position = rowPosition(2)
         compose.onNodeWithTag("log-list").performMouseInput {
             moveTo(position)
@@ -154,7 +155,10 @@ class LogSelectionUiTest {
         compose.onNodeWithTag("log-list").performScrollToIndex(3)
         click(3)
         compose.onNodeWithTag("copy-selection").assertDoesNotExist()
-        compose.onNodeWithTag("log-detail").assertTextEquals(rows[3].message)
+        compose.onNodeWithTag("log-detail").assertDoesNotExist()
+        compose.onNodeWithTag("log-3").assertIsNotSelected()
+        copyWith(Key.CtrlLeft)
+        assertEquals(1, copies, "Clicking after a drag must clear it without copying another record")
     }
 
     @Test fun shiftClickExtendsFromTheAnchorWithoutOpeningDetails() = withLogs {

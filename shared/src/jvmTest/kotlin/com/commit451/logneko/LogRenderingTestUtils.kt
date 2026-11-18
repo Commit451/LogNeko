@@ -1,9 +1,10 @@
 package com.commit451.logneko
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import kotlin.test.assertTrue
@@ -13,6 +14,12 @@ internal fun SemanticsNodeInteraction.logLayout(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
     return layouts.single()
+}
+
+/** Focus the actual log viewport with mouse input, then use its real keyboard shortcut. */
+internal fun SemanticsNodeInteraction.selectAllLogRecords() {
+    performMouseInput { click(Offset(8f, 8f)) }
+    performKeyInput { keyDown(Key.CtrlLeft); pressKey(Key.A); keyUp(Key.CtrlLeft) }
 }
 
 internal fun TextLayoutResult.columnRange(column: LogColumn): TextRange? = layoutInput.text
