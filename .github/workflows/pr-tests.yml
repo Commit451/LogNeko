@@ -37,10 +37,17 @@ jobs:
           persist-credentials: false
       - name: Use runner scratch for temporary files
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up compiler and packaging JDK
+        id: compiler-jdk
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
           java-version: '21'
+      - name: Set up Gradle runtime JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: '25'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -55,7 +62,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y xvfb xauth libgl1 libxi6 libxrender1 libxtst6
       - name: Build and test Ubuntu
-        run: xvfb-run -a ./gradlew --no-daemon --max-workers=2 build :shared:jvmTest --rerun --console=plain
+        run: xvfb-run -a ./gradlew --no-daemon --max-workers=2 "-Dorg.gradle.java.installations.paths=${{ steps.compiler-jdk.outputs.path }},$JAVA_HOME" clean build :shared:jvmTest --rerun --warning-mode all --console=plain
+      - name: Build optional Android log fixture
+        env:
+          JAVA_HOME: ${{ steps.compiler-jdk.outputs.path }}
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+          fixture_platform=$(python -c 'from pathlib import Path; import tomllib; v = tomllib.loads(Path("gradle/libs.versions.toml").read_text())["versions"]; print("android-" + v["android-compileSdk"] + "." + v["android-compileSdkMinor"])')
+          if [[ ! -f "$ANDROID_HOME/platforms/$fixture_platform/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;$fixture_platform"
+          fi
+          python scripts/build_android_log_fixture.py --sdk "$ANDROID_HOME"
       - name: Retain test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

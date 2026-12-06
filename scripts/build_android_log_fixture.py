@@ -10,9 +10,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sdk_versions = tomllib.loads((ROOT/'gradle/libs.versions.toml').read_text())['versions']
+compile_platform = f"android-{sdk_versions['android-compileSdk']}.{sdk_versions['android-compileSdkMinor']}"
+min_sdk = sdk_versions['android-minSdk']
+target_sdk = sdk_versions['android-targetSdk']
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--sdk', type=Path, default=Path(os.environ.get('ANDROID_HOME', Path.home()/'Library/Android/sdk')))
 args = parser.parse_args()
@@ -20,8 +25,8 @@ sdk = args.sdk.resolve()
 versions = [p for p in (sdk/'build-tools').iterdir() if p.is_dir() and re.fullmatch(r'\d+\.\d+\.\d+', p.name)]
 assert versions, 'Install Android SDK Build-Tools to build the optional test fixture.'
 tools = max(versions, key=lambda p: tuple(map(int, p.name.split('.'))))
-platforms = [p for p in (sdk/'platforms').iterdir() if (p/'android.jar').is_file() and re.fullmatch(r'android-\d+(?:\.\d+)?', p.name)]
-android_jar = max(platforms, key=lambda p: tuple(map(int, p.name.removeprefix('android-').split('.'))))/'android.jar'
+android_jar = sdk/'platforms'/compile_platform/'android.jar'
+assert android_jar.is_file(), f'Install Android SDK platform {compile_platform} to build the optional test fixture.'
 source = ROOT/'test-fixtures/android-log-emitter'
 output = ROOT/'build/android-log-emitter'
 classes, dex = output/'classes', output/'dex'
@@ -35,9 +40,9 @@ def run(command):
     subprocess.run([str(part) for part in command], check=True)
 
 run(['javac', '-g', '-source', '8', '-target', '8', '-Xlint:-options', '-classpath', android_jar, '-d', classes, *sorted(source.glob('*.java'))])
-run([tools/'d8', '--lib', android_jar, '--min-api', '26', '--output', dex, *sorted(classes.rglob('*.class'))])
+run([tools/'d8', '--lib', android_jar, '--min-api', min_sdk, '--output', dex, *sorted(classes.rglob('*.class'))])
 unsigned, aligned, signed = output/'unsigned.apk', output/'aligned.apk', output/'LogNekoTestFixture.apk'
-run([tools/'aapt2', 'link', '-I', android_jar, '--manifest', source/'AndroidManifest.xml', '--min-sdk-version', '26', '--target-sdk-version', '35', '-o', unsigned])
+run([tools/'aapt2', 'link', '-I', android_jar, '--manifest', source/'AndroidManifest.xml', '--min-sdk-version', min_sdk, '--target-sdk-version', target_sdk, '-o', unsigned])
 with zipfile.ZipFile(unsigned, 'a') as archive:
     assert 'classes.dex' not in archive.namelist()
     archive.write(dex/'classes.dex', 'classes.dex')

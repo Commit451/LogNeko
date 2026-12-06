@@ -81,10 +81,17 @@ jobs:
           persist-credentials: false
       - name: Use runner scratch for temporary files
         run: printf 'TMPDIR=%s\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up compiler and packaging JDK
+        id: compiler-jdk
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: zulu
           java-version: '21'
+      - name: Set up Gradle runtime JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: zulu
+          java-version: '25'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -115,16 +122,16 @@ jobs:
           Get-Command candle.exe, light.exe -ErrorAction Stop
       - name: Test and package Linux
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --console=plain
+        run: xvfb-run -a ./gradlew --no-daemon --max-workers=2 "-Dorg.gradle.java.installations.paths=${{ steps.compiler-jdk.outputs.path }},$JAVA_HOME" "-PappVersion=$APP_VERSION" clean build :shared:jvmTest --rerun :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --warning-mode all --console=plain
       - name: Test and package macOS
         if: runner.os == 'macOS'
         env:
           LOGNEKO_REQUIRE_SIGNING: 'true'
-        run: ./gradlew --no-daemon --max-workers=2 "-PappVersion=$APP_VERSION" build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --console=plain
+        run: ./gradlew --no-daemon --max-workers=2 "-Dorg.gradle.java.installations.paths=${{ steps.compiler-jdk.outputs.path }},$JAVA_HOME" "-PappVersion=$APP_VERSION" clean build :shared:jvmTest --rerun :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --warning-mode all --console=plain
       - name: Test and package Windows
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\gradlew.bat --no-daemon --max-workers=2 "-PappVersion=$env:APP_VERSION" build :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --console=plain
+        run: .\gradlew.bat --no-daemon --max-workers=2 "-Dorg.gradle.java.installations.paths=${{ steps.compiler-jdk.outputs.path }},$env:JAVA_HOME" "-PappVersion=$env:APP_VERSION" clean build :shared:jvmTest --rerun :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --warning-mode all --console=plain
       - name: Notarize the final macOS DMG and staple Apple's ticket
         if: runner.os == 'macOS'
         env:
