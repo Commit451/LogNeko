@@ -1,3 +1,5 @@
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.gradle.jvm.toolchain.JvmVendorSpec
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 
@@ -34,6 +36,11 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.commit451.logneko.MainKt"
+        // Keep the bundled runtime and jpackage behavior independent of Gradle's JDK.
+        javaHome = javaToolchains.launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(21))
+            vendor.set(JvmVendorSpec.AZUL)
+        }.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "LogNeko"
@@ -41,6 +48,8 @@ compose.desktop {
             description = "A focused, local Android Logcat viewer"
             vendor = "Commit 451"
             modules("java.prefs", "jdk.unsupported")
+            // Compose 1.13 otherwise removes fonts that previous packages included.
+            stripJreFonts = false
             macOS {
                 bundleID = "com.commit451.logneko"
                 packageVersion = macPackageVersion
