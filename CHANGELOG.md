@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.10
+
+- Update Compose Multiplatform and Material 3 to 1.13.0, Kotlin to 2.5.0, and kotlinx.serialization to 1.13.0.
+- Run Gradle 9.9.3 on JDK 25 while keeping Java 21 and the existing fonts bundled with the app. No separate Java installation is required.
+
 ## 0.0.9
 
 - Remove click-to-open log details: plain clicks no longer reveal UI or implicitly copy a whole record.
