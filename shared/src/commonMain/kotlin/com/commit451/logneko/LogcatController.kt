@@ -19,10 +19,19 @@ interface AdbGateway {
     suspend fun metadata(adb: String, serial: String): DeviceMetadata = DeviceMetadata()
 }
 
+enum class AndroidCliStatus { MISSING, UNUSABLE, NEEDS_PLATFORM_TOOLS }
+
+internal class AndroidSetupRequired(val status: AndroidCliStatus) : Exception(when (status) {
+    AndroidCliStatus.MISSING -> "No working ADB or Android CLI found."
+    AndroidCliStatus.UNUSABLE -> "Android CLI could not report its SDK. Run android info in a terminal or update the CLI."
+    AndroidCliStatus.NEEDS_PLATFORM_TOOLS -> "Android CLI found. Install Android SDK Platform-Tools to use ADB."
+})
+
 enum class Connection { SETUP, IDLE, CONNECTING, LIVE, DISCONNECTED, ERROR }
 
 data class LogcatState(
     val adbPath: String? = null,
+    val cliStatus: AndroidCliStatus? = null,
     val devices: List<AdbDevice> = emptyList(),
     val selectedSerial: String? = null,
     val connection: Connection = Connection.SETUP,
@@ -124,10 +133,12 @@ class LogcatController(
                 val resolved = gateway.resolve(override.trim())
                 stopStream()
                 resetBuffer()
-                mutableState.update { it.copy(adbPath = resolved, connection = Connection.IDLE, selectedSerial = null, devices = emptyList()) }
+                mutableState.update { it.copy(adbPath = resolved, cliStatus = null, connection = Connection.IDLE, selectedSerial = null, devices = emptyList()) }
                 saveAdbOverride(override.trim())
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not find adb.") } }
+            catch (e: AndroidSetupRequired) {
+                mutableState.update { it.copy(cliStatus = e.status, error = if (it.adbPath == null) null else e.message) }
+            } catch (e: Exception) { mutableState.update { it.copy(error = e.message ?: "Could not find adb.") } }
             finally { mutableState.update { it.copy(scanning = false) } }
         }
         refreshNow()

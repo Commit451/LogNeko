@@ -23,9 +23,10 @@ class DesktopUiTest {
             compose.setContent { App(controller) }
             compose.onNodeWithText("LogNeko").assertExists()
             compose.onNodeWithText("v${AppVersion.NAME}").assertExists()
-            compose.onNodeWithText("Bring your own ADB.").assertExists()
+            compose.onNodeWithText("Set up Android tools").assertExists()
             compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("setup").performClick()
+            compose.onNodeWithTag("download-cli").assertIsDisplayed()
             compose.onNodeWithTag("adb-path").assertExists()
             compose.onNodeWithTag("back").performClick()
             compose.onNodeWithTag("settings-screen").assertIsDisplayed()

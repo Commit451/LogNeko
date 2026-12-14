@@ -26,6 +26,14 @@ Capture continues while Settings is open, preserving your filter, Pause, and Fol
 choices. **Settings → Log view** contains **Match case** and **Soft wrap**.
 Focus the filter query to see syntax tips above the suggestions.
 
+### Getting ADB
+
+LogNeko uses an existing ADB first. If it cannot find one, it asks Android CLI
+for its SDK with `android --no-metrics info` and checks that SDK’s ADB version.
+If setup is needed, choose **Set up ADB**. Follow the link to Google’s Android CLI
+installer if needed, open a new terminal, run `android --no-metrics sdk install platform-tools`,
+then select **Auto-detect**. Alternatively, choose a local SDK or ADB executable.
+
 ## App lifetime and background activity
 
 LogNeko captures and processes logs only while the app is open. Closing its window

@@ -251,7 +251,7 @@ def install_notes(version: str) -> str:
     parse_version(version)
     return f"""# LogNeko {version}
 
-These downloads include Java. You still need your existing Android SDK Platform-Tools (`adb`) and an authorized device or emulator.
+These downloads include Java. You need Android SDK Platform-Tools (`adb`) and an authorized device or emulator. If ADB is missing, select **Set up ADB** for Android CLI installation instructions.
 
 - **macOS Apple Silicon:** `LogNeko-{version}-macos-arm64.dmg`
 - **macOS Intel:** `LogNeko-{version}-macos-x64.dmg`

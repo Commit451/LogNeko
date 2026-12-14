@@ -48,7 +48,8 @@ class BrandingUiTest {
 
             compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("setup").performClick()
-            compose.onNodeWithText("Use the Android SDK you already have. LogNeko does not download tools, install anything on your device, or stop your ADB server.").assertExists()
+            compose.onNodeWithText("ADB is ready").assertExists()
+            compose.onNodeWithTag("android-cli-guide").assertDoesNotExist()
             compose.onNodeWithTag("back").performClick()
             compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithText("LogNeko").assertIsDisplayed()

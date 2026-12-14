@@ -252,6 +252,38 @@ class ConsoleLayoutUiTest {
         } finally { controller.close() }
     }
 
+    @Test fun cliSetupPromptsForOnlyMissingToolsAndRetries() = atMinimumSize {
+        var status: AndroidCliStatus? = AndroidCliStatus.MISSING
+        val controller = LogcatController(object : AdbGateway by gateway {
+            override suspend fun resolve(override: String): String {
+                status?.let { throw AndroidSetupRequired(it) }
+                return "/synthetic/adb"
+            }
+        })
+        try {
+            compose.setContent { App(controller) }
+            controller.configureAdb()
+            compose.waitUntil { controller.state.value.cliStatus == AndroidCliStatus.MISSING }
+            compose.onNodeWithText("Set up ADB").performClick()
+            compose.onNodeWithTag("download-cli").assertIsDisplayed()
+            capture("android-cli-guide", "android-cli-setup")
+            status = AndroidCliStatus.UNUSABLE
+            compose.onNodeWithText("Auto-detect").performScrollTo().performClick()
+            compose.waitUntil { controller.state.value.cliStatus == AndroidCliStatus.UNUSABLE }
+            compose.onNodeWithText("reinstall the CLI", substring = true).assertExists()
+            status = AndroidCliStatus.NEEDS_PLATFORM_TOOLS
+            compose.onNodeWithText("Auto-detect").performScrollTo().performClick()
+            compose.waitUntil { controller.state.value.cliStatus == AndroidCliStatus.NEEDS_PLATFORM_TOOLS }
+            compose.onNodeWithTag("download-cli").assertDoesNotExist()
+            compose.onNodeWithText("android --no-metrics sdk install platform-tools").assertExists()
+            status = null
+            compose.onNodeWithText("Auto-detect").performScrollTo().performClick()
+            compose.waitUntil { controller.state.value.adbPath != null }
+            compose.onNodeWithText("ADB is ready").assertExists()
+            compose.onNodeWithTag("android-cli-guide").assertDoesNotExist()
+        } finally { controller.close() }
+    }
+
     @Test fun missingAdbHasHonestDropdownGuidanceAndKeepsOnboardingAction() = atMinimumSize {
         val controller = LogcatController(gateway)
         try {

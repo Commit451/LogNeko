@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -227,7 +228,12 @@ private fun LogTable(state: LogcatState, selection: LogSelectionState, onCopy: (
                     Text(">_", fontFamily = Mono, fontSize = 34.sp, color = MaterialTheme.colorScheme.primary)
                     val (title, detail) = when {
                         state.queryError != null -> "Check your filter query." to state.queryError
-                        state.adbPath == null -> "Bring your own ADB." to "LogNeko uses the Android SDK already installed on your computer."
+                        state.adbPath == null && state.scanning -> "Checking Android tools…" to "Looking for ADB and Android CLI."
+                        state.adbPath == null -> "Set up Android tools" to when (state.cliStatus) {
+                            AndroidCliStatus.NEEDS_PLATFORM_TOOLS -> "Android CLI found. Install Platform-Tools to connect your device."
+                            AndroidCliStatus.UNUSABLE -> "Android CLI couldn't locate your SDK. Check its setup or choose ADB manually."
+                            else -> "Choose an existing ADB installation or get Android CLI from Google."
+                        }
                         state.selectedSerial == null -> "Ready when your device is." to "Connect an Android device with USB debugging enabled, or start an emulator."
                         state.connection == Connection.DISCONNECTED -> "Device disconnected." to "Reconnect it and authorize USB debugging. We'll pick it back up."
                         state.connection == Connection.ERROR -> "Couldn't read logs." to "Check the error above, then refresh the device list."
@@ -237,7 +243,7 @@ private fun LogTable(state: LogcatState, selection: LogSelectionState, onCopy: (
                     }
                     Text(title, style = MaterialTheme.typography.titleLarge)
                     Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    if (state.adbPath == null) Button(onClick = onSetup) { Text("Set up ADB") }
+                    if (state.adbPath == null && !state.scanning) Button(onClick = onSetup) { Text("Set up ADB") }
                 }
             }
         } else {
@@ -281,6 +287,28 @@ internal fun LogEntry.columnText(column: LogColumn, includeDateInTime: Boolean):
 }
 
 @Composable
+private fun AndroidCliGuide(status: AndroidCliStatus?) {
+    val browser = LocalUriHandler.current
+    val download = "https://developer.android.com/tools/agents/android-cli/download"
+    var showLink by remember { mutableStateOf(false) }
+    Column(Modifier.testTag("android-cli-guide"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (status == AndroidCliStatus.NEEDS_PLATFORM_TOOLS) {
+            Text("Android CLI found. Install Platform-Tools to get ADB.")
+        } else {
+            Text(if (status == AndroidCliStatus.UNUSABLE)
+                "Android CLI isn't responding correctly. Run android info in a terminal, or reinstall the CLI."
+            else "No working ADB found. Install Android CLI from Google, then open a new terminal.")
+            Button(onClick = {
+                try { browser.openUri(download) } catch (_: Exception) { showLink = true }
+            }, modifier = Modifier.testTag("download-cli")) { Text("Download Android CLI") }
+            if (showLink) SelectionContainer { Text(download) }
+        }
+        Text("Run this in your terminal, then select Auto-detect:")
+        SelectionContainer { Text("android --no-metrics sdk install platform-tools", fontFamily = Mono) }
+    }
+}
+
+@Composable
 private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: () -> Unit) {
     var path by remember { mutableStateOf(state.adbPath.orEmpty()) }
     Column(Modifier.fillMaxSize().padding(28.dp)) {
@@ -289,12 +317,12 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: (
             Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 SectionLabel("LOCAL TOOLS, ZERO CLOUD")
                 Text("ADB setup", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                Text("Use the Android SDK you already have. LogNeko does not download tools, install anything on your device, or stop your ADB server.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (state.adbPath == null && !state.scanning) AndroidCliGuide(state.cliStatus)
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(if (state.adbPath != null) "ADB is ready" else "Locate Android Debug Bridge", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         state.adbPath?.let { SelectionContainer { Text(it, fontFamily = Mono, fontSize = 12.sp) } }
-                        Text("Auto-detection checks ANDROID_HOME, ANDROID_SDK_ROOT, PATH, and standard Android Studio SDK folders on macOS, Windows, and Linux.", style = MaterialTheme.typography.bodySmall)
+                        Text("Auto-detection checks SDK folders, PATH, and Android CLI. You can also choose ADB manually.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 OutlinedTextField(value = path, onValueChange = { path = it }, modifier = Modifier.fillMaxWidth().testTag("adb-path"), label = { Text("ADB executable or SDK folder") }, placeholder = { Text("Leave blank to auto-detect") }, singleLine = true)

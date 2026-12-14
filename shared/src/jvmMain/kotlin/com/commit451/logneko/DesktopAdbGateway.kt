@@ -1,5 +1,6 @@
 package com.commit451.logneko
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -23,9 +24,25 @@ class AdbLocator(
     private val environment: Map<String, String> = System.getenv(),
     private val home: String = System.getProperty("user.home"),
     private val os: String = System.getProperty("os.name"),
+    private val systemBins: List<File> = listOf("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin").map(::File),
 ) {
+    private val windows = os.startsWith("Windows", ignoreCase = true)
+    internal val adbName = if (windows) "adb.exe" else "adb"
+
+    internal fun androidClis(): List<File> = buildList {
+        val name = if (windows) "android.exe" else "android"
+        environment["PATH"]?.split(File.pathSeparator)?.map(::File)?.filter { it.isAbsolute }?.forEach { add(File(it, name)) }
+        if (windows) {
+            add(File(home, "AppData/AndroidCLI/$name"))
+            add(File(home, "AppData/Local/Microsoft/WinGet/Links/$name"))
+        } else {
+            add(File(home, ".local/bin/android"))
+            systemBins.forEach { add(File(it, name)) }
+        }
+    }.distinct()
+
     fun candidates(override: String): List<File> {
-        val executable = if (os.startsWith("Windows", ignoreCase = true)) "adb.exe" else "adb"
+        val executable = adbName
         if (override.isNotBlank()) {
             val expanded = if (override.startsWith("~/")) home + override.drop(1) else override
             val explicit = File(expanded)
@@ -39,9 +56,7 @@ class AdbLocator(
             add(File(home, "Android/Sdk/platform-tools/$executable"))
             environment["LOCALAPPDATA"]?.let { add(File(it, "Android/Sdk/platform-tools/$executable")) }
             add(File(home, "AppData/Local/Android/Sdk/platform-tools/$executable"))
-            if (!os.startsWith("Windows", ignoreCase = true)) {
-                add(File("/opt/homebrew/bin/adb")); add(File("/usr/local/bin/adb")); add(File("/usr/bin/adb"))
-            }
+            if (!windows) systemBins.forEach { add(File(it, executable)) }
         }
         return paths.distinctBy { it.absolutePath }
     }
@@ -94,9 +109,37 @@ class DesktopAdbGateway(
         children.clear()
     }
     override suspend fun resolve(override: String): String = withContext(Dispatchers.IO) {
-        val executable = locator.find(override).absolutePath
-        protocolVersion(executable)
-        executable
+        if (override.isNotBlank()) {
+            val explicit = locator.find(override).absolutePath
+            protocolVersion(explicit)
+            return@withContext explicit
+        }
+        val checked = mutableSetOf<String>()
+        suspend fun validate(file: File): String? {
+            if (!file.isFile || !file.canExecute()) return null
+            return try {
+                val path = file.canonicalPath
+                if (!checked.add(path)) return null
+                protocolVersion(path)
+                path
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+        for (file in locator.candidates("")) validate(file)?.let { return@withContext it }
+        var status = AndroidCliStatus.MISSING
+        for (cli in locator.androidClis()) {
+            if (!cli.isFile) continue
+            if (status == AndroidCliStatus.MISSING) status = AndroidCliStatus.UNUSABLE
+            if (!cli.canExecute()) continue
+            val info = try { command(listOf(cli.absolutePath, "--no-metrics", "info")) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { continue }
+            val sdk = info.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("sdk:") }
+                ?.substringAfter(':')?.trim()?.let(::File)?.takeIf { it.isAbsolute } ?: continue
+            status = AndroidCliStatus.NEEDS_PLATFORM_TOOLS
+            validate(File(sdk, "platform-tools/${locator.adbName}"))?.let { return@withContext it }
+        }
+        throw AndroidSetupRequired(status)
     }
 
     private suspend fun protocolVersion(adb: String): Int = protocolVersions[adb] ?: run {

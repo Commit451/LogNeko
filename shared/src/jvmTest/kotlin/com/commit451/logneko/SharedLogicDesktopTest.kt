@@ -10,6 +10,31 @@ import kotlin.test.*
 class DesktopAdbGatewayTest {
     private fun tempDirectory(): Path = Files.createTempDirectory(Path.of(System.getenv("TMPDIR") ?: System.getProperty("java.io.tmpdir")), "logcat-test-")
 
+    @Test fun androidCliFindsCustomSdkAndRejectsMissingPlatformTools(): Unit = runBlocking {
+        assumeFalse(System.getProperty("os.name").startsWith("Windows"))
+        val home = tempDirectory().toFile()
+        try {
+            val sdk = home.resolve("custom SDK")
+            val cli = home.resolve(".local/bin/android")
+            cli.parentFile.mkdirs()
+            cli.writeText("#!/bin/sh\n[ \"${'$'}*\" = \"--no-metrics info\" ] || exit 1\necho 'sdk: $sdk'\n")
+            cli.setExecutable(true)
+            val broken = home.resolve("adb")
+            broken.writeText("#!/bin/sh\nexit 1\n")
+            broken.setExecutable(true)
+            DesktopAdbGateway(AdbLocator(mapOf("PATH" to home.path), home.path, systemBins = emptyList())).use { gateway ->
+                val missing = assertFails { gateway.resolve("") }
+                assertContains(missing.message.orEmpty(), "Platform-Tools")
+                val adb = sdk.resolve("platform-tools/adb")
+                adb.parentFile.mkdirs()
+                adb.writeText("#!/bin/sh\necho 'Android Debug Bridge version 1.0.41'\n")
+                adb.setExecutable(true)
+                assertEquals(adb.canonicalPath, gateway.resolve(""))
+                assertFails { gateway.resolve(broken.path) }
+            }
+        } finally { home.deleteRecursively() }
+    }
+
     @Test fun sdkEnvironmentPathsPrecedePath() {
         val candidates = AdbLocator(mapOf("ANDROID_HOME" to "/sdk home", "ANDROID_SDK_ROOT" to "/second", "PATH" to "/bin"), "/home/test", "Linux").candidates("")
         assertEquals("/sdk home/platform-tools/adb", candidates.first().invariantSeparatorsPath)
@@ -18,6 +43,13 @@ class DesktopAdbGatewayTest {
     @Test fun finderLaunchCanDiscoverDefaultMacSdk() {
         assertTrue(AdbLocator(emptyMap(), "/Users/test", "Mac OS X").candidates("").any { it.invariantSeparatorsPath == "/Users/test/Library/Android/sdk/platform-tools/adb" })
     }
+    @Test fun windowsCliDiscoveryDoesNotProbeSharedProgramData() {
+        val cliPaths = AdbLocator(mapOf("ProgramData" to "C:/Shared"), "C:/Users/test", "Windows 11")
+            .androidClis().map { it.invariantSeparatorsPath }
+        assertTrue("C:/Users/test/AppData/AndroidCLI/android.exe" in cliPaths)
+        assertFalse(cliPaths.any { it.startsWith("C:/Shared/") })
+    }
+
     @Test fun windowsUsesExeAndLocalAppData() {
         assertTrue(AdbLocator(mapOf("LOCALAPPDATA" to "C:/Local"), "C:/Users/test", "Windows 11").candidates("").any { it.invariantSeparatorsPath == "C:/Local/Android/Sdk/platform-tools/adb.exe" })
     }
