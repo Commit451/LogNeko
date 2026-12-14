@@ -22,7 +22,6 @@ class ActiveFilterControllerTest {
             emit(row.copy(packageName = "com.other.app"))
             awaitCancellation()
         }
-        override suspend fun clear(adb: String, serial: String) = Unit
     }
 
     @Test fun defaultsAreEmptyAndRestoredFilterIsAppliedToTheFirstCaptureWithoutSaving() = runTest {

@@ -72,6 +72,7 @@ class LiveTypedFiltersTest {
 
             filter("name:\"Fixture errors\" package=:$packageName level:ERROR message:$token")
             compose.waitUntil(5000) { app.state.value.visible.size == 1 }
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").performClick()
             compose.waitUntil { app.state.value.savedFilters.singleOrNull()?.name == "Fixture errors" }
 

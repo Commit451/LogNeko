@@ -13,7 +13,6 @@ class ColumnSettingsControllerTest {
         override suspend fun devices(adb: String) = listOf(AdbDevice("synthetic-emulator", "device", "Synthetic_fixture"))
         override fun lines(adb: String, serial: String) = emptyFlow<String>()
         override fun records(adb: String, serial: String) = flow { emit(row); awaitCancellation() }
-        override suspend fun clear(adb: String, serial: String) = Unit
     }
 
     @Test fun onlyPidTidIsHiddenByDefault() = runTest {

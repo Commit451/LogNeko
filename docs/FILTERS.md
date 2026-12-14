@@ -60,7 +60,7 @@ String fields (`line`, `message`, `package`, `process`, `tag`) accept:
 
 Literal matching is case-insensitive unless **Match case** is enabled. Log-level names remain case-insensitive. Single or double quotes support spaces; escape embedded quotes with a backslash. Unknown colon-containing words, such as URLs, remain ordinary text searches.
 
-Use the main query for `tag:`, `pid:`, and `level:`; there are no separate Tag/PID fields or sidebar severity controls. **Reset** clears the query and Match case setting. Older saved minimum levels appear as explicit `& level:...` query terms, so every restriction remains visible and editable.
+Use the main query for `tag:`, `pid:`, and `level:`; there are no separate Tag/PID fields or sidebar severity controls. The **×** in the query field clears the query and Match case setting. Older saved minimum levels appear as explicit `& level:...` query terms, so every restriction remains visible and editable.
 
 Malformed/incomplete expressions show a validation error rather than silently becoming a different filter. Queries are limited to 4,096 characters and regex patterns to 1,024. Regex matching has a bounded evaluation budget to prevent pathological patterns from hanging the viewer; an over-budget pattern produces a visible error asking you to simplify it. Java regex features such as lookaround are supported.
 
@@ -90,13 +90,13 @@ Add `name:"My filter"`, then click **Save** or press Enter after dismissing comp
 The **current filter is remembered automatically**, including the exact query text
 and **Match case**, and is restored before capture starts on the next launch.
 Typing, choosing a suggestion or a saved filter, and toggling Match case all update
-this remembered filter; no name or **Save** is required. **Reset** remembers an
+this remembered filter; no name or **Save** is required. Clicking **×** remembers an
 empty query with Match case off, without deleting named saved filters. Incomplete
 or invalid queries reopen unchanged with a validation error rather than silently
 becoming an unrestricted filter.
 
 Named filters remain separate reusable presets: editing or resetting the current
-filter does not change them unless you click **Save** again. Queries are stored
+filter does not change them unless you click **Save** again in the filter dropdown. Choose **Saved** there to apply or delete a preset. Queries are stored
 locally and include any search text you enter, so avoid sensitive tokens or other
 secrets as query values. Logs remain in memory and are discarded on app exit.
 
@@ -155,6 +155,6 @@ LOGCAT_TEST_FIXTURE_APK="$PWD/build/android-log-emitter/LogNekoTestFixture.apk" 
 ./gradlew :shared:jvmTest
 ```
 
-Use a disposable emulator. These tests clear its Logcat buffers, install a debug-only fixture, emit messages from main/worker processes, deliberately crash **only the fixture process**, verify real filter results, and remove the fixture. Physical-device serials are refused. The fixture is not an Android target or a dependency of the desktop application. Live-device tests bypass Gradle's result cache so they must actually execute.
+Use a disposable emulator. These tests preserve its Logcat buffers, install a debug-only fixture, emit messages from main/worker processes, deliberately crash **only the fixture process**, verify real filter results, and remove the fixture. Physical-device serials are refused. The fixture is not an Android target or a dependency of the desktop application. Live-device tests bypass Gradle's result cache so they must actually execute.
 
 Semantics reference: [Android Studio Logcat queries](https://developer.android.com/studio/debug/logcat#key-value-search).

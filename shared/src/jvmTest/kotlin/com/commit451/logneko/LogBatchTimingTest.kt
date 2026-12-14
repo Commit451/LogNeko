@@ -23,7 +23,6 @@ class LogBatchTimingTest {
                 Thread.sleep(500)
                 emit(rows[1])
             }
-            override suspend fun clear(adb: String, serial: String) = Unit
         }
         val app = LogcatController(gateway, dispatcher = Dispatchers.Default.limitedParallelism(1))
         try {

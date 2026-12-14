@@ -40,7 +40,6 @@ class LogTextSelectionUiTest {
                     messages.forEachIndexed { index, text -> emit(entry(index, text)) }
                     awaitCancellation()
                 }
-                override suspend fun clear(adb: String, serial: String) = Unit
             }
             val controller = LogcatController(gateway, initialSoftWrap = softWrap)
             try {

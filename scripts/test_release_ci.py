@@ -11,6 +11,12 @@ class PullRequestWorkflowTests(unittest.TestCase):
         self.workflow = (ROOT / ".github/workflows/pr-tests.yml").read_text()
         self.release = (ROOT / ".github/workflows/release.yml").read_text()
 
+    def test_build_and_release_use_the_gradle_daemon_jdk(self):
+        daemon = (ROOT / "gradle/gradle-daemon-jvm.properties").read_text()
+        self.assertIn("toolchainVersion=21", daemon.splitlines())
+        for workflow in (self.workflow, self.release):
+            self.assertEqual(re.findall(r"java-version: '(\d+)'", workflow), ["21"])
+
     def test_pr_trigger_is_unprivileged_and_not_a_release_trigger(self):
         header = self.workflow.split("jobs:", 1)[0]
         self.assertIn("on:\n  pull_request:\n", header)

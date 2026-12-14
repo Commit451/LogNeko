@@ -185,7 +185,6 @@ class AdbServerLifecycleTest {
             fixture.gateway().use { gateway ->
                 gateway.devices(fixture.executable)
                 gateway.metadata(fixture.executable, "fixture-device")
-                gateway.clear(fixture.executable, "fixture-device") // Synthetic fixture only.
                 val received = CompletableDeferred<LogEntry>()
                 val reader = launch { runCatching { gateway.records(fixture.executable, "fixture-device").collect { received.complete(it) } } }
                 assertEquals("synthetic lifecycle record", withTimeout(5_000) { received.await() }.message)

@@ -15,7 +15,6 @@ class DesktopUiTest {
         override suspend fun resolve(override: String) = error("No SDK configured")
         override suspend fun devices(adb: String) = emptyList<AdbDevice>()
         override fun lines(adb: String, serial: String) = emptyFlow<String>()
-        override suspend fun clear(adb: String, serial: String) = Unit
     }
 
     @Test fun setupNavigationReturnsToConsole() {
@@ -95,7 +94,8 @@ class DesktopUiTest {
             controller.configureAdb()
             compose.waitUntil { controller.state.value.visible.size == 1 }
             compose.onNodeWithText("before clear", substring = true).assertIsDisplayed()
-            compose.onNodeWithTag("clear-view").performClick()
+            compose.onNodeWithText("Clear view").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Clear view").performClick()
             compose.waitUntil { controller.state.value.visible.isEmpty() && controller.state.value.retained == 0 }
             compose.onNodeWithText("before clear", substring = true).assertDoesNotExist()
             compose.onNodeWithText("View cleared. Device logs were not changed.").assertDoesNotExist()
@@ -103,11 +103,11 @@ class DesktopUiTest {
         } finally { controller.close() }
     }
 
-    @Test fun noDeviceDisablesDestructiveClear() {
+    @Test fun onlyLocalClearIsAvailableWithoutADevice() {
         val controller = LogcatController(unusedGateway)
         try {
             compose.setContent { App(controller) }
-            compose.onNodeWithTag("clear-device").assertIsNotEnabled()
+            compose.onNodeWithTag("clear-device").assertDoesNotExist()
             compose.onNodeWithTag("pause").assertIsNotEnabled().assertTextEquals("Pause")
             compose.onNodeWithTag("pause-icon", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithTag("clear-view").assertIsEnabled().performClick()

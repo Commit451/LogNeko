@@ -41,7 +41,6 @@ class LogWrappingUiTest {
                 emit(LogEntry(0, "11-17 12:00:00.000", 451, 452, LogLevel.INFO, "SyntheticWrap", message, packageName = "synthetic.example"))
                 awaitCancellation()
             }
-            override suspend fun clear(adb: String, serial: String) = Unit
         }
         val controller = createController(gateway)
         try {
@@ -78,7 +77,7 @@ class LogWrappingUiTest {
     }
 
     @Test fun defaultUnwrappedLineScrollsHorizontallyAndCopiesAnOffscreenSubstring() = withLog("prefix " + "0123456789 ".repeat(180) + "TARGET_SUFFIX") { controller ->
-        compose.onNodeWithTag("soft-wrap").assertIsNotSelected()
+        compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOff() }
         assertFalse(controller.state.value.softWrap)
         assertEquals(1, record().logLayout().lineCount)
         compose.onNodeWithTag("log-horizontal-scrollbar").assertIsDisplayed()
@@ -102,7 +101,7 @@ class LogWrappingUiTest {
         list().performMouseInput { moveTo(start); press(); moveTo(end, delayMillis = 100); release() }
         assertEquals("TARGET_SUFFIX", copy())
         capture("log-unwrapped-scrolled-selection")
-        compose.onNodeWithTag("soft-wrap").performClick()
+        compose.inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
         compose.waitUntil { controller.state.value.softWrap }
         compose.onNodeWithTag("log-horizontal-scrollbar").assertDoesNotExist()
         assertTrue(record().logLayout().lineCount > 2)
@@ -110,7 +109,7 @@ class LogWrappingUiTest {
         assertEquals(text, record().logLayout().layoutInput.text.text, "Soft wrapping a single logical line must not insert newlines")
         capture("log-soft-wrapped")
         compose.onNodeWithTag("copy-selection").assertDoesNotExist()
-        compose.onNodeWithTag("soft-wrap").performClick()
+        compose.inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
         compose.waitUntil { !controller.state.value.softWrap }
         assertEquals(1, record().logLayout().lineCount)
         compose.onNodeWithTag("log-horizontal-scrollbar").assertIsDisplayed()
@@ -123,7 +122,7 @@ class LogWrappingUiTest {
         assertEquals(3, unwrapped.lineCount)
         assertTrue(original.contains("\n" + " ".repeat(header) + "  second"))
         assertTrue(unwrapped.getCursorRect(original.indexOf("second")).left > unwrapped.getCursorRect(header).left)
-        compose.onNodeWithTag("soft-wrap").performClick()
+        compose.inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
         compose.waitUntil { controller.state.value.softWrap }
         val wrapped = record().logLayout()
         val changed = wrapped.layoutInput.text.text
@@ -141,16 +140,16 @@ class LogWrappingUiTest {
         }
         try {
             withLog("Synthetic long value ".repeat(60), createController = create) { controller ->
-                compose.onNodeWithTag("soft-wrap").assertIsNotSelected().performClick()
+                compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOff().performClick() }
                 compose.waitUntil { controller.state.value.softWrap }
                 assertTrue(DesktopViewSettings(node).softWrap())
                 compose.onNodeWithTag("settings").performClick()
                 compose.onNodeWithTag("close-settings").performClick()
-                compose.onNodeWithTag("soft-wrap").assertIsSelected()
+                compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOn() }
                 assertTrue(record().logLayout().lineCount > 1)
             }
             withLog("Synthetic long value ".repeat(60), createController = create) { controller ->
-                compose.onNodeWithTag("soft-wrap").assertIsSelected().performClick()
+                compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOn().performClick() }
                 compose.waitUntil { !controller.state.value.softWrap }
                 assertFalse(DesktopViewSettings(node).softWrap())
                 assertEquals(1, record().logLayout().lineCount)
@@ -161,13 +160,13 @@ class LogWrappingUiTest {
     @Test fun failedPreferenceSaveIsVisibleAndDoesNotPretendWrappingChanged() {
         var fail = true
         withLog("Synthetic message", createController = { LogcatController(it, saveSoftWrap = { if (fail) error("Synthetic disk failure") }) }) { controller ->
-            compose.onNodeWithTag("soft-wrap").performClick()
+            compose.inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
             compose.onNodeWithTag("view-settings-error").assertTextContains("Synthetic disk failure", substring = true)
-            compose.onNodeWithTag("soft-wrap").assertIsNotSelected()
+            compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOff() }
             assertFalse(controller.state.value.softWrap)
             compose.runOnIdle { fail = false }
-            compose.onNodeWithTag("soft-wrap").performClick()
-            compose.onNodeWithTag("soft-wrap").assertIsSelected()
+            compose.inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
+            compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOn() }
             compose.onNodeWithTag("view-settings-error").assertDoesNotExist()
         }
     }
@@ -205,20 +204,20 @@ class LogWrappingUiTest {
     @Test fun oversizedLogicalLineForcesWrappingUntilItLeavesTheVisibleData() = withLog("x".repeat(FORCE_SOFT_WRAP_LENGTH + 1)) { controller ->
         assertTrue(controller.state.value.softWrapForced)
         assertFalse(controller.state.value.softWrap)
-        compose.onNodeWithTag("soft-wrap").assertIsSelected().assertIsNotEnabled()
+        compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOn().assertIsNotEnabled() }
         compose.onNodeWithTag("soft-wrap-required").assertIsDisplayed()
         assertTrue(record().logLayout().lineCount > 100)
         compose.onNodeWithTag("log-horizontal-scrollbar").assertDoesNotExist()
         controller.clearView()
         compose.waitUntil { controller.state.value.visible.isEmpty() }
-        compose.onNodeWithTag("soft-wrap").assertIsNotSelected().assertIsEnabled()
+        compose.inLogViewSettings { onNodeWithTag("soft-wrap").assertIsOff().assertIsEnabled() }
         compose.onNodeWithTag("soft-wrap-required").assertDoesNotExist()
     }
 
     @Test fun resizingReflowsTheWholeTextStreamWithoutChangingSelectionOrCopiedText() {
         val width = mutableStateOf(1280.dp)
         withLog("paragraph segment ".repeat(140), width = 1280, contentWidth = width) { controller ->
-            compose.onNodeWithTag("soft-wrap").performClick()
+            compose.inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
             compose.waitUntil { controller.state.value.softWrap }
             val text = record().logLayout().layoutInput.text.text
             val from = text.indexOf("paragraph")

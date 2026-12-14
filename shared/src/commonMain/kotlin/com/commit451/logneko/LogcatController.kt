@@ -17,7 +17,6 @@ interface AdbGateway {
     fun lines(adb: String, serial: String): Flow<String>
     fun records(adb: String, serial: String): Flow<LogEntry> = lines(adb, serial).mapNotNull { LogParser.parse(it, 0) }
     suspend fun metadata(adb: String, serial: String): DeviceMetadata = DeviceMetadata()
-    suspend fun clear(adb: String, serial: String)
 }
 
 enum class Connection { SETUP, IDLE, CONNECTING, LIVE, DISCONNECTED, ERROR }
@@ -28,7 +27,6 @@ data class LogcatState(
     val selectedSerial: String? = null,
     val connection: Connection = Connection.SETUP,
     val scanning: Boolean = false,
-    val clearing: Boolean = false,
     val paused: Boolean = false,
     val follow: Boolean = true,
     val filter: LogFilter = LogFilter(),
@@ -102,7 +100,6 @@ class LogcatController(
     private var frozenRows: List<LogEntry>? = null
     private var frozenAtMillis: Long? = null
     private var started = false
-    private var reconnectBlocked = false
     private data class IncomingLine(val epoch: Long, val record: LogEntry)
 
     fun start(override: String = "") {
@@ -125,7 +122,6 @@ class LogcatController(
             mutableState.update { it.copy(scanning = true, error = null) }
             try {
                 val resolved = gateway.resolve(override.trim())
-                reconnectBlocked = false
                 stopStream()
                 resetBuffer()
                 mutableState.update { it.copy(adbPath = resolved, connection = Connection.IDLE, selectedSerial = null, devices = emptyList()) }
@@ -137,7 +133,7 @@ class LogcatController(
         refreshNow()
     }
 
-    fun refresh() = scope.launch { reconnectBlocked = false; refreshNow() }
+    fun refresh() = scope.launch { refreshNow() }
 
     private suspend fun refreshNow() {
         if (!operations.tryLock()) return
@@ -154,7 +150,7 @@ class LogcatController(
                     stopStream()
                     mutableState.update { it.copy(connection = Connection.DISCONNECTED) }
                 }
-                streamJob?.isActive != true && !reconnectBlocked -> connect(selected)
+                streamJob?.isActive != true -> connect(selected)
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
@@ -175,7 +171,6 @@ class LogcatController(
     }
 
     private suspend fun connect(serial: String) {
-        reconnectBlocked = false
         stopStream()
         resetBuffer()
         mutableState.update { it.copy(selectedSerial = serial, error = null, notice = null) }
@@ -340,28 +335,6 @@ class LogcatController(
         if (state.value.paused) frozenRows = emptyList()
         mutableState.update { it.copy(visible = emptyList(), softWrapForced = false) }
         publish()
-    }
-
-    /** Must only be called after the UI confirms the exact selected device. */
-    fun clearDevice(expectedSerial: String) = scope.launch {
-        operations.withLock {
-            val before = state.value
-            if (before.clearing || before.selectedSerial != expectedSerial || before.selectedDevice?.online != true) return@withLock
-            val adb = before.adbPath ?: return@withLock
-            mutableState.update { it.copy(clearing = true, error = null, notice = null) }
-            stopStream()
-            try {
-                gateway.clear(adb, expectedSerial)
-                resetBuffer()
-                mutableState.update { it.copy(notice = "Device buffers cleared. New logs will continue to arrive.") }
-                startStream()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                // Retain the view on a failed clear; never report a successful destructive action.
-                reconnectBlocked = true
-                mutableState.update { it.copy(connection = Connection.ERROR, error = "Clear failed: ${e.message}. Existing view retained; choose Refresh to reconnect.") }
-            } finally { mutableState.update { it.copy(clearing = false) } }
-        }
     }
 
     private fun resetBuffer() {

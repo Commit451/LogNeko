@@ -28,7 +28,6 @@ class QueryUiTest {
             awaitCancellation()
         }
         override suspend fun metadata(adb: String, serial: String) = DeviceMetadata(installedPackages = setOf("com.example.app", "com.other.app"))
-        override suspend fun clear(adb: String, serial: String) = Unit
     }, initialSavedFilters = saved, saveFilters = save)
 
     private fun start(app: LogcatController) {
@@ -41,7 +40,13 @@ class QueryUiTest {
         try {
             compose.setContent { App(app) }
             start(app)
+            val help = compose.onNodeWithText("Same key: OR", substring = true)
+            help.assertDoesNotExist()
+            compose.onNodeWithTag("search").performClick()
+            help.assertIsDisplayed()
             compose.onNodeWithTag("search").performTextInput("pa")
+            val first = compose.onNodeWithTag("suggestion-package:").fetchSemanticsNode().boundsInRoot
+            assertTrue(help.fetchSemanticsNode().boundsInRoot.bottom <= first.top)
             compose.onNodeWithTag("suggestion-package:").assertIsDisplayed()
             compose.onNodeWithTag("suggestion-package:mine").assertDoesNotExist()
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Enter) }
@@ -74,13 +79,20 @@ class QueryUiTest {
             compose.onNodeWithTag("search").performTextInput(query)
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.waitUntil { app.state.value.filter.compiled.name == "API errors" }
+            compose.onNodeWithTag("save-filter").assertDoesNotExist()
+            compose.onNodeWithTag("saved-filters").assertDoesNotExist()
+            compose.onNodeWithText("Reset").assertDoesNotExist()
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").performClick()
             compose.waitUntil { app.state.value.savedFilters.size == 1 }
-            compose.onNodeWithTag("reset-filters").performClick()
+            compose.onNodeWithContentDescription("Reset filters").performClick()
+            compose.onNodeWithTag("reset-filters").assertDoesNotExist()
             compose.waitUntil { app.state.value.filter.search.isEmpty() }
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("saved-filters").performClick()
             compose.onNodeWithTag("saved-API errors").performClick()
             compose.waitUntil { app.state.value.filter.search == query }
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("saved-filters").performClick()
             compose.onNodeWithTag("delete-saved-API errors").performClick()
             compose.waitUntil { app.state.value.savedFilters.isEmpty() }
@@ -126,18 +138,21 @@ class QueryUiTest {
             app = controller
             compose.setContent { App(controller) }
             start(controller)
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("saved-filters").performClick()
             compose.onNodeWithTag("saved-Legacy").performClick()
             compose.waitUntil { controller.state.value.queryError != null && controller.state.value.visible.isEmpty() }
             compose.onNodeWithTag("search").assertTextContains("name:Legacy package:mine")
             compose.onNodeWithTag("search").assertTextContains(REMOVED_PACKAGE_ALIAS_MESSAGE).assertIsDisplayed()
             compose.onNodeWithTag("configure-mine").assertDoesNotExist()
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").assertIsNotEnabled()
             assertEquals(Connection.LIVE, controller.state.value.connection)
             val repaired = "name:Legacy package=:com.example.app"
             compose.onNodeWithTag("search").performTextReplacement(repaired)
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.waitUntil { controller.state.value.queryError == null && controller.state.value.visible.size == 1 }
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").performClick()
             compose.waitUntil { controller.state.value.savedFilters.single().filter.search == repaired }
             assertEquals(repaired, child.get("query", ""))

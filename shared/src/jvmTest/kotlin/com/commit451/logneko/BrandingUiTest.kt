@@ -30,7 +30,6 @@ class BrandingUiTest {
                 fixtureRows.forEach { emit(it) }
                 awaitCancellation()
             }
-            override suspend fun clear(adb: String, serial: String) = Unit
         }
         val controller = LogcatController(gateway)
         var copied = ""

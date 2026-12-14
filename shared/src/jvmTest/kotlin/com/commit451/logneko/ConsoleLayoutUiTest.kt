@@ -37,7 +37,6 @@ class ConsoleLayoutUiTest {
             emit(row.copy(message = "Synthetic fixture from $serial"))
             awaitCancellation()
         }
-        override suspend fun clear(adb: String, serial: String) = Unit
     }
 
     private fun start(controller: LogcatController) {
@@ -62,7 +61,7 @@ class ConsoleLayoutUiTest {
             compose.onNodeWithTag("log-count").assertDoesNotExist()
             compose.onNodeWithTag("setup").assertDoesNotExist()
             LogLevel.entries.forEach { compose.onNodeWithTag("level-${it.letter}").assertDoesNotExist() }
-            listOf("pause", "clear-view", "clear-device", "settings").forEach { compose.onNodeWithTag(it).assertIsDisplayed() }
+            listOf("pause", "clear-view", "settings").forEach { compose.onNodeWithTag(it).assertIsDisplayed() }
             val console = compose.onNodeWithTag("console").fetchSemanticsNode().boundsInRoot
             val list = compose.onNodeWithTag("log-list").fetchSemanticsNode().boundsInRoot
             assertEquals(console.left, list.left)
@@ -71,7 +70,20 @@ class ConsoleLayoutUiTest {
             val selector = compose.onNodeWithTag("device-selector").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val search = compose.onNodeWithTag("search").fetchSemanticsNode().boundsInRoot
             assertTrue(selector.bottom <= search.top)
-            assertEquals(selector.left, search.left)
+            compose.onNodeWithTag("connection-status").assertDoesNotExist()
+            val controls = listOf(compose.onNodeWithTag("pause"), compose.onNodeWithText("Follow"), compose.onNodeWithTag("clear-view"))
+            controls.forEach {
+                val bounds = it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue(search.right <= bounds.left && bounds.center.y in search.top..search.bottom,
+                    "Filter query should sit alongside the capture controls")
+            }
+            val title = compose.onNodeWithText("LogNeko").fetchSemanticsNode().boundsInRoot
+            val settings = compose.onNodeWithTag("settings").fetchSemanticsNode().boundsInRoot
+            assertTrue(selector.left > title.right && selector.right < settings.left)
+            assertTrue(title.center.y in selector.top..selector.bottom, "Selector belongs beside the app title")
+            listOf("F search", "K clear", "P pause").forEach {
+                compose.onNodeWithText(it, substring = true).assertDoesNotExist()
+            }
             compose.onNodeWithTag("device-selector").assertTextContains(first.serial)
             capture("console", "console-minimum-size")
 
@@ -80,6 +92,9 @@ class ConsoleLayoutUiTest {
             compose.onNodeWithTag("device-${second.serial}").assertIsNotSelected().assertTextContains(second.serial)
             compose.onNodeWithTag("device-synthetic-offline").assertIsNotEnabled().assertTextContains("Offline")
             compose.onNodeWithTag("device-synthetic-unauthorized").assertIsNotEnabled().assertTextContains("Authorize USB debugging")
+            val firstBounds = compose.onNodeWithTag("device-${first.serial}").fetchSemanticsNode().boundsInRoot
+            val secondBounds = compose.onNodeWithTag("device-${second.serial}").fetchSemanticsNode().boundsInRoot
+            assertTrue(secondBounds.top > firstBounds.bottom, "Device rows should have a vertical gap")
             capture("device-menu", "device-dropdown")
             compose.onNodeWithTag("device-${second.serial}").performClick()
             compose.waitUntil(timeoutMillis = 10_000) { controller.state.value.selectedSerial == second.serial && controller.state.value.visible.singleOrNull()?.message == "Synthetic fixture from ${second.serial}" }
@@ -121,6 +136,8 @@ class ConsoleLayoutUiTest {
         try {
             compose.setContent { App(controller) }
             start(controller)
+            compose.onNodeWithText("Match case").assertDoesNotExist()
+            compose.onNodeWithTag("soft-wrap").assertDoesNotExist()
             val consoleBounds = compose.onNodeWithTag("console").fetchSemanticsNode().boundsInRoot
             compose.onNodeWithTag("settings").performClick()
             val settingsBounds = compose.onNodeWithTag("settings-screen").fetchSemanticsNode().boundsInRoot
@@ -131,6 +148,8 @@ class ConsoleLayoutUiTest {
             assertTrue(close.left < settingsBounds.width / 10)
             assertTrue(close.top < settingsBounds.height / 10)
             compose.onNodeWithTag("setup").assertIsDisplayed()
+            compose.onNodeWithText("Match case").assertIsDisplayed().assertIsOff()
+            compose.onNodeWithTag("soft-wrap").assertIsDisplayed().assertIsOff()
             capture("settings-screen", "settings-minimum-size")
             // Even the last option stays reachable in a short window, while X stays fixed.
             compose.onNodeWithTag("column-toggle-message").performScrollTo().assertIsDisplayed().performClick()
@@ -183,7 +202,7 @@ class ConsoleLayoutUiTest {
         } finally { controller.close() }
     }
 
-    @Test fun emptyDeviceMenuCanRefreshAndRetainsDisconnectedSelectionUntilReconnected() = atMinimumSize {
+    @Test fun openingDeviceMenuRefreshesAndRetainsDisconnectedSelectionUntilReconnected() = atMinimumSize {
         val devices = AtomicReference(emptyList<AdbDevice>())
         val calls = AtomicInteger()
         var pending: CompletableDeferred<Unit>? = null
@@ -199,13 +218,12 @@ class ConsoleLayoutUiTest {
             compose.setContent { App(controller) }
             controller.configureAdb()
             compose.waitUntil { controller.state.value.adbPath != null && !controller.state.value.scanning && calls.get() == 1 }
-            compose.onNodeWithTag("device-selector").performClick()
-            compose.onNodeWithTag("device-menu-empty").assertTextContains("No devices found.", substring = true)
             val gate = CompletableDeferred<Unit>()
             compose.runOnIdle { pending = gate }
-            compose.onNodeWithTag("refresh-devices").performClick()
+            compose.onNodeWithTag("device-selector").performClick()
+            compose.onNodeWithTag("refresh-devices").assertDoesNotExist()
             compose.waitUntil { controller.state.value.scanning }
-            compose.onNodeWithTag("refresh-devices").assertIsNotEnabled().assertTextContains("Refreshing…")
+            compose.onNodeWithTag("device-menu-empty").assertTextContains("Looking for devices…")
             devices.set(listOf(first))
             gate.complete(Unit)
             compose.waitUntil(timeoutMillis = 10_000) { !controller.state.value.scanning && controller.state.value.visible.size == 1 }
@@ -215,21 +233,21 @@ class ConsoleLayoutUiTest {
 
             devices.set(emptyList())
             compose.onNodeWithTag("device-selector").performClick()
-            compose.onNodeWithTag("refresh-devices").performClick()
             compose.waitUntil { controller.state.value.connection == Connection.DISCONNECTED }
             compose.onNodeWithTag("device-menu-empty").assertIsDisplayed()
             compose.onNodeWithTag("device-menu").performKeyInput { pressKey(Key.Escape) }
             compose.onNodeWithTag("device-menu").assertDoesNotExist()
             compose.onNodeWithTag("device-selector").assertTextContains(first.serial)
-            compose.onNodeWithTag("connection-status").assertTextContains("Disconnected", substring = true)
-            compose.onNodeWithTag("clear-device").assertIsNotEnabled()
+            compose.onNodeWithTag("clear-view").assertIsEnabled()
+            compose.onNodeWithText("Synthetic fixture from ${first.serial}", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("device-selector").assertTextContains("Disconnected")
 
             devices.set(listOf(first))
             compose.onNodeWithTag("device-selector").performClick()
-            compose.onNodeWithTag("refresh-devices").performClick()
             compose.waitUntil(timeoutMillis = 10_000) { controller.state.value.connection == Connection.LIVE && !controller.state.value.scanning }
             compose.onNodeWithTag("device-${first.serial}").assertIsSelected().performClick()
-            compose.onNodeWithTag("clear-device").assertIsEnabled()
+            compose.onNodeWithTag("device-selector").assert(!hasText("Disconnected"))
+            compose.onNodeWithTag("clear-device").assertDoesNotExist()
             assertEquals(4, calls.get())
         } finally { controller.close() }
     }
@@ -240,7 +258,7 @@ class ConsoleLayoutUiTest {
             compose.setContent { App(controller) }
             compose.onNodeWithTag("device-selector").performClick()
             compose.onNodeWithTag("device-menu-empty").assertTextEquals("Set up ADB in Settings to connect.")
-            compose.onNodeWithTag("refresh-devices").assertIsNotEnabled()
+            compose.onNodeWithTag("refresh-devices").assertDoesNotExist()
             compose.onNodeWithTag("device-menu").performKeyInput { pressKey(Key.Escape) }
             compose.onNodeWithTag("device-menu").assertDoesNotExist()
             compose.onNodeWithText("Set up ADB").performClick()

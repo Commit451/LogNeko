@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.11
+
+- Refresh the device list whenever the dropdown opens and space out device rows in the app bar.
+- Give logs more room by placing the filter query beside Pause, Follow, and the trash button.
+- Clear only the current view. LogNeko no longer offers to erase device logs.
+- Find query tips and saved filters in the filter dropdown, reset with ×, and change Match case and Soft wrap in Settings.
+- Use JDK 21 for Gradle, compilation, and packaging.
+
 ## 0.0.10
 
 - Update Compose Multiplatform and Material 3 to 1.13.0, Kotlin to 2.5.0, and kotlinx.serialization to 1.13.0.

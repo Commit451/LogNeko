@@ -11,8 +11,6 @@ class LogcatControllerTest {
         var available = listOf(AdbDevice("one", "device", "Test_phone"), AdbDevice("two", "device", "Second_phone"))
         val streams = mutableMapOf<String, MutableSharedFlow<String>>()
         var activeReaders = 0
-        var clears = mutableListOf<String>()
-        var failClear = false
         var discoveries = 0
         var metadataReads = 0
         override suspend fun resolve(override: String): String { check(override != "bad") { "Invalid path" }; return "/sdk/adb" }
@@ -20,7 +18,6 @@ class LogcatControllerTest {
         override suspend fun metadata(adb: String, serial: String): DeviceMetadata { metadataReads++; return DeviceMetadata() }
         override fun lines(adb: String, serial: String) = streams.getOrPut(serial) { MutableSharedFlow(extraBufferCapacity = 100) }
             .onStart { activeReaders++ }.onCompletion { activeReaders-- }
-        override suspend fun clear(adb: String, serial: String) { if (failClear) error("permission denied"); clears.add(serial) }
         fun emit(message: String, serial: String = "one", level: String = "I", tag: String = "Test") {
             check(streams.getValue(serial).tryEmit("11-16 12:34:56.789 451 452 $level $tag: $message"))
         }
@@ -86,7 +83,7 @@ class LogcatControllerTest {
             assertTrue(app.state.value.visible.isEmpty())
             assertNull(app.state.value.notice)
             fake.emit("fresh row"); flush()
-            assertTrue(fake.clears.isEmpty())
+            assertEquals(1, fake.activeReaders)
             assertEquals("fresh row", app.state.value.visible.single().message)
         } finally { app.close(); runCurrent() }
     }
@@ -118,32 +115,6 @@ class LogcatControllerTest {
             fake.emit("stale", serial = "one"); fake.emit("second device", serial = "two"); flush()
             assertEquals("second device", app.state.value.visible.single().message)
         } finally { app.close(); runCurrent(); assertEquals(0, fake.activeReaders) }
-    }
-    @Test fun confirmedClearTargetsOnlyTheSelectedDevice() = runTest {
-        val fake = FakeGateway(); val app = controller(fake)
-        try {
-            app.configureAdb(); runCurrent(); fake.emit("old"); flush()
-            app.clearDevice("one"); runCurrent(); assertEquals(listOf("one"), fake.clears)
-            assertTrue(app.state.value.visible.isEmpty()); assertFalse(app.state.value.clearing)
-        } finally { app.close(); runCurrent() }
-    }
-    @Test fun staleConfirmationCannotClearNewSelection() = runTest {
-        val fake = FakeGateway(); val app = controller(fake)
-        try {
-            app.configureAdb(); runCurrent(); app.selectDevice("two"); runCurrent()
-            app.clearDevice("one"); runCurrent(); assertTrue(fake.clears.isEmpty())
-        } finally { app.close(); runCurrent() }
-    }
-    @Test fun failedClearPreservesRowsAndReportsFailure() = runTest {
-        val fake = FakeGateway(); val app = controller(fake)
-        try {
-            app.start(); runCurrent(); fake.emit("keep me"); flush(); fake.failClear = true
-            app.clearDevice("one"); runCurrent()
-            advanceTimeBy(3_500); runCurrent()
-            assertEquals(0, fake.activeReaders, "Automatic discovery must not destroy the retained view after a failed clear")
-            assertEquals("keep me", app.state.value.visible.single().message)
-            assertTrue(app.state.value.error.orEmpty().contains("Clear failed")); assertFalse(app.state.value.clearing)
-        } finally { app.close(); runCurrent() }
     }
     @Test fun disconnectedDeviceRetainsRowsAndReconnectsFresh() = runTest {
         val fake = FakeGateway(); val app = controller(fake)

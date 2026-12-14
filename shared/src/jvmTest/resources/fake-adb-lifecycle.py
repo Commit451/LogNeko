@@ -69,5 +69,5 @@ else:
         print("package:com.example.fixture uid:10001")
     elif "ps" in command:
         print("PID UID ELAPSED NAME\n1 10001 00:01 com.example.fixture")
-    elif "-c" not in command:
+    else:
         raise RuntimeError("Unexpected fixture command: " + repr(command))

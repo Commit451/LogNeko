@@ -3,22 +3,28 @@
 Standalone LogCat as an app.
 
 ## Run
+Use JDK 21 for Gradle and compilation. Packaging uses Azul Zulu 21.
+
 ```
 ./gradlew :desktopApp:run
 ```
 
 ## Layout and devices
 
-Choose a connected device or emulator from the dropdown directly above the filter
-bar. The menu shows device names, serials, and connection status; **Refresh devices**
-rescans without interrupting an active stream. Offline and unauthorized devices
+Choose a connected device or emulator from the dropdown next to the LogNeko title
+in the app bar. Opening the menu refreshes the device list without interrupting an active
+stream. It shows device names, serials, and connection status. Offline and unauthorized devices
 remain visible but cannot be selected. The log table uses the full window width,
 without a sidebar or a status footer.
+
+The trash button (⌘K or Ctrl+K) clears only this window’s log history. Capture
+continues, and the device’s Logcat buffers are never cleared.
 
 Open the top-right gear for full-screen **Settings**. **ADB setup** is on that page;
 Back from setup returns to Settings, and the **X** in the top-left returns to logs.
 Capture continues while Settings is open, preserving your filter, Pause, and Follow
-choices.
+choices. **Settings → Log view** contains **Match case** and **Soft wrap**.
+Focus the filter query to see syntax tips above the suggestions.
 
 ## App lifetime and background activity
 
@@ -45,7 +51,7 @@ server produces an error rather than silently starting or replacing a daemon.
 **Soft wrap starts off**, like Android Studio Logcat. A long logical line remains
 on one line and can be read using the horizontal scrollbar or sideways wheel /
 trackpad scrolling; message bodies are not cut off with an ellipsis. Turn on the
-**Soft wrap** chip beside Match case to wrap at the available log-view width. The
+**Soft wrap** switch under **Settings → Log view** to wrap at the available log-view width. The
 choice is saved between launches, independently of capture, filters, and Pause.
 
 Headers and messages form one text stream, so wrapped continuation lines can use
@@ -100,8 +106,9 @@ text, not the selected logs.
 ## Filtering
 
 The current query and **Match case** choice are remembered automatically between
-launches and applied as soon as logs arrive. No named **Save** is needed. **Reset**
-also clears the remembered current filter, without deleting named saved filters.
+launches and applied as soon as logs arrive. Open the filter dropdown to **Save** a query with a `name:` or
+use **Saved** to apply or delete a preset. The **×** in the query field resets the
+query and Match case without deleting saved filters.
 Search text is stored locally, so avoid entering secrets as query values. Captured
 logs still stay in memory only. Incomplete queries reopen unchanged with their
 validation error, ready to edit rather than silently showing unfiltered logs.

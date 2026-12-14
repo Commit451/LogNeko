@@ -40,7 +40,6 @@ class ActiveFilterUiTest {
                     emit(row.copy(timestampMillis = 69_000L, message = "Synthetic expired log"))
                     awaitCancellation()
                 }
-                override suspend fun clear(adb: String, serial: String) = Unit
             }, initialFilter = initial.activeFilter, saveActiveFilter = {
                 if (failSave()) error("Synthetic disk failure")
                 settings.saveActiveFilter(it)
@@ -66,7 +65,7 @@ class ActiveFilterUiTest {
             start(app)
             onNodeWithTag("search").performTextInput(query)
             dismissCompletion()
-            onNodeWithText("Match case").performClick()
+            inLogViewSettings { onNodeWithText("Match case").performClick() }
             waitUntil { app.state.value.filter == expected && app.state.value.visible.size == 1 }
             awaitSaved(settings, expected)
             assertTrue(runBlocking { settings.savedFilters() }.isEmpty(), "No named Save was required")
@@ -74,7 +73,7 @@ class ActiveFilterUiTest {
         withApp(file) { app, settings ->
             assertEquals(expected, app.state.value.filter, "Restored before connecting to a device")
             onNodeWithTag("search").assertTextContains(query)
-            onNodeWithText("Match case").assertIsSelected()
+            inLogViewSettings { onNodeWithText("Match case").assertIsOn() }
             start(app)
             waitUntil { app.state.value.visible.size == 1 }
             onNodeWithTag("log-0").assertIsDisplayed()
@@ -88,8 +87,8 @@ class ActiveFilterUiTest {
             awaitSaved(settings, LogFilter())
         }
         withApp(file) { app, _ ->
-            onNodeWithText("Match case").assertIsNotSelected()
-            onNodeWithTag("reset-filters").assertIsNotEnabled()
+            inLogViewSettings { onNodeWithText("Match case").assertIsOff() }
+            onNodeWithTag("reset-filters").assertDoesNotExist()
             assertEquals(LogFilter(), app.state.value.filter)
             start(app)
             waitUntil { app.state.value.visible.size == 6 }
@@ -100,6 +99,7 @@ class ActiveFilterUiTest {
         val preset = SavedLogFilter("Errors", expected.copy(search = "name:Errors $query"))
         withFilterStore(file) { it.saveFilters(listOf(preset)) }
         withApp(file) { app, settings ->
+            onNodeWithTag("query-suggestions").performClick()
             onNodeWithTag("saved-filters").performClick()
             onNodeWithTag("saved-Errors").performClick()
             waitUntil { app.state.value.filter == preset.filter }
@@ -107,7 +107,7 @@ class ActiveFilterUiTest {
         }
         withApp(file) { app, settings ->
             onNodeWithTag("search").assertTextContains(preset.filter.search)
-            onNodeWithText("Match case").assertIsSelected()
+            inLogViewSettings { onNodeWithText("Match case").assertIsOn() }
             start(app)
             waitUntil { app.state.value.visible.size == 1 }
             onNodeWithTag("search").performTextReplacement("tag:")

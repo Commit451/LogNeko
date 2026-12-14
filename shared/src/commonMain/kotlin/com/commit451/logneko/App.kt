@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -70,6 +71,11 @@ fun App(controller: LogcatController, onCopy: (String) -> Unit = {}) {
                     }
                     entry<Route.Settings> {
                         SettingsScreen(
+                            matchCase = state.filter.matchCase,
+                            softWrap = state.effectiveSoftWrap,
+                            softWrapForced = state.softWrapForced,
+                            onMatchCase = { controller.setFilter(state.filter.copy(matchCase = it)) },
+                            onSoftWrap = { controller.setSoftWrap(it) },
                             visibleColumns = state.visibleColumns,
                             includeDateInTime = state.includeDateInTime,
                             error = state.columnSettingsError,
@@ -88,7 +94,6 @@ fun App(controller: LogcatController, onCopy: (String) -> Unit = {}) {
 
 @Composable
 internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onSetup: () -> Unit, onSettings: () -> Unit, onCopy: (String) -> Unit) {
-    var clearTarget by remember { mutableStateOf<AdbDevice?>(null) }
     val selection = rememberSaveable(state.selectedSerial, state.filter, state.visibleColumns.isEmpty(), saver = LogSelectionState.Saver) { LogSelectionState() }
     val selectedRows = selection.range?.entriesIn(state.visible).orEmpty()
     val searchFocus = remember { FocusRequester() }
@@ -103,45 +108,38 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
             }
         } else false
     }) {
-        Header(onSettings)
+        Header(onSettings) {
+            DeviceSelector(state, onSelect = { controller.selectDevice(it) }, onRefresh = { controller.refresh() })
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(Modifier.weight(1f).fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    DeviceSelector(state, onSelect = { controller.selectDevice(it) }, onRefresh = { controller.refresh() })
-                    Text(
-                        if (state.paused) "Paused view · still capturing" else connectionLabel(state.connection),
-                        modifier = Modifier.padding(top = 4.dp).testTag("connection-status"),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Box(Modifier.weight(1f)) { FilterQueryField(state, controller, searchFocus) }
+                // Align with the input itself, independent of any validation text below it.
+                Row(
+                    Modifier.align(Alignment.Top).padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (selectedRows.isNotEmpty() && selection.textRange?.collapsed != true) {
+                        Text(if (selection.textRange != null) "Text selected" else "${selectedRows.size} selected", fontSize = 11.sp, modifier = Modifier.testTag("selection-count"))
+                        TextButton(onClick = { selection.copyText(state.visible).takeIf { it.isNotEmpty() }?.let(onCopy) }, modifier = Modifier.testTag("copy-selection")) { Text("Copy") }
+                        TextButton(onClick = { selection.clear() }, modifier = Modifier.testTag("clear-selection")) { Text("Deselect") }
+                    }
+                    OutlinedButton(onClick = { controller.togglePause() }, enabled = state.selectedSerial != null, modifier = Modifier.testTag("pause")) {
+                        Icon(
+                            imageVector = if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            contentDescription = null, // The adjacent label names the action.
+                            modifier = Modifier.size(ButtonDefaults.IconSize).testTag(if (state.paused) "resume-icon" else "pause-icon"),
+                        )
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(if (state.paused) "Resume" else "Pause")
+                    }
+                    FilterChip(selected = state.follow, onClick = { controller.toggleFollow() }, label = { Text("Follow") })
+                    IconButton(onClick = { controller.clearView() }, modifier = Modifier.testTag("clear-view")) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Clear view")
+                    }
                 }
-                OutlinedButton(onClick = { controller.togglePause() }, enabled = state.selectedSerial != null, modifier = Modifier.testTag("pause")) {
-                    Icon(
-                        imageVector = if (state.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                        contentDescription = null, // The adjacent label names the action.
-                        modifier = Modifier.size(ButtonDefaults.IconSize).testTag(if (state.paused) "resume-icon" else "pause-icon"),
-                    )
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(if (state.paused) "Resume" else "Pause")
-                }
-                FilterChip(selected = state.follow, onClick = { controller.toggleFollow() }, label = { Text("Follow") })
-                OutlinedButton(onClick = { controller.clearView() }, modifier = Modifier.testTag("clear-view")) { Text("Clear view") }
-                TextButton(onClick = { clearTarget = state.selectedDevice }, enabled = state.selectedDevice?.online == true && !state.clearing, modifier = Modifier.testTag("clear-device")) { Text(if (state.clearing) "Clearing…" else "Clear device") }
-            }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) { FilterQueryField(state, controller, searchFocus) }
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = state.filter.matchCase, onClick = { controller.setFilter(state.filter.copy(matchCase = !state.filter.matchCase)) }, label = { Text("Match case") })
-                FilterChip(selected = state.effectiveSoftWrap, onClick = { controller.setSoftWrap(!state.softWrap) },
-                    enabled = !state.softWrapForced, label = { Text("Soft wrap") }, modifier = Modifier.testTag("soft-wrap"))
-                if (selectedRows.isNotEmpty() && selection.textRange?.collapsed != true) {
-                    Text(if (selection.textRange != null) "Text selected" else "${selectedRows.size} selected", fontSize = 11.sp, modifier = Modifier.testTag("selection-count"))
-                    TextButton(onClick = { selection.copyText(state.visible).takeIf { it.isNotEmpty() }?.let(onCopy) }, modifier = Modifier.testTag("copy-selection")) { Text("Copy") }
-                    TextButton(onClick = { selection.clear() }, modifier = Modifier.testTag("clear-selection")) { Text("Deselect") }
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { controller.saveCurrentFilter() }, enabled = state.filter.compiled.name != null && state.filter.validation == null && state.queryError == null, modifier = Modifier.testTag("save-filter")) { Text("Save") }
-                SavedFiltersMenu(state, controller)
-                TextButton(onClick = { controller.setFilter(LogFilter()) }, enabled = state.filter.active, modifier = Modifier.testTag("reset-filters")) { Text("Reset") }
             }
             if (state.filter.compiled.needsIdentity) state.metadataWarning?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             state.viewSettingsError?.let { Text(it, Modifier.padding(horizontal = 20.dp).testTag("view-settings-error"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -157,31 +155,22 @@ internal fun ConsoleScreen(state: LogcatState, controller: LogcatController, onS
             LogTable(state, selection, onCopy, onSetup, onSettings, modifier = Modifier.weight(1f))
         }
     }
-    clearTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { clearTarget = null },
-            title = { Text("Clear device logs?") },
-            text = { Text("Erase the main, system, and crash Logcat buffers on ${target.displayName} (${target.serial}). Other tools reading this device will also lose that history. This cannot be undone.\n\nUse Clear view if you only want to empty this window.") },
-            confirmButton = { Button(onClick = { controller.clearDevice(target.serial); clearTarget = null }, modifier = Modifier.testTag("confirm-clear-device")) { Text("Clear device logs") } },
-            dismissButton = { TextButton(onClick = { clearTarget = null }) { Text("Cancel") } },
-        )
-    }
 }
 
 @Composable
-private fun Header(onSettings: () -> Unit) {
+private fun Header(onSettings: () -> Unit, deviceSelector: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
             Text(">_", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), fontFamily = Mono, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
-        Column(Modifier.weight(1f)) {
+        Column {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("LogNeko", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("v${AppVersion.NAME}", fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("A LITTLE LESS NOISE.", fontSize = 10.sp, letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("⌘ / Ctrl  F search   K clear   P pause", fontFamily = Mono, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.weight(1f)) { deviceSelector() }
         IconButton(onClick = onSettings, modifier = Modifier.testTag("settings")) {
             Icon(Icons.Filled.Settings, contentDescription = "Settings")
         }
@@ -291,15 +280,6 @@ internal fun LogEntry.columnText(column: LogColumn, includeDateInTime: Boolean):
     LogColumn.MESSAGE -> message
 }
 
-private fun connectionLabel(connection: Connection): String = when (connection) {
-    Connection.SETUP -> "Waiting for ADB setup"
-    Connection.IDLE -> "Waiting for a device"
-    Connection.CONNECTING -> "Connecting…"
-    Connection.LIVE -> "● Live · listening to your device"
-    Connection.DISCONNECTED -> "Disconnected · waiting to reconnect"
-    Connection.ERROR -> "Connection needs attention"
-}
-
 @Composable
 private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: () -> Unit) {
     var path by remember { mutableStateOf(state.adbPath.orEmpty()) }
@@ -327,7 +307,7 @@ private fun SetupScreen(state: LogcatState, onApply: (String) -> Unit, onBack: (
                 Text("On your device", style = MaterialTheme.typography.titleMedium)
                 Text("Enable Developer options → USB debugging, connect your device, and accept its authorization prompt. Running emulators appear automatically. Already-connected wireless ADB devices work too.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Privacy & storage", style = MaterialTheme.typography.titleMedium)
-                Text("Your ADB path, current filter (including search text and Match case), named saved filters, and view settings are stored locally. Filters are remembered automatically between launches; Reset clears the remembered current filter without deleting named filters. Avoid entering secrets as query values. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Your ADB path, current filter (including search text and Match case), named saved filters, and view settings are stored locally. Filters are remembered automatically between launches; the × in the query field clears the remembered current filter without deleting named filters. Avoid entering secrets as query values. Logs stay in memory, limited to 50,000 entries or 16 million text characters. Closing LogNeko discards them. A fresh connection loads the most recent 2,000 entries. Package/process identities come from device metadata; unavailable or ambiguous names stay unknown. No account, telemetry, or cloud service.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

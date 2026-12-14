@@ -52,7 +52,6 @@ class LogLevelColorsUiTest(private val dark: Boolean, private val level: LogLeve
             override suspend fun devices(adb: String) = listOf(AdbDevice("synthetic-colors", "device", "Synthetic_device"))
             override fun lines(adb: String, serial: String) = emptyFlow<String>()
             override fun records(adb: String, serial: String) = flow { emit(fixture); awaitCancellation() }
-            override suspend fun clear(adb: String, serial: String) = Unit
         }
         val controller = LogcatController(gateway, initialVisibleColumns = LogColumn.entries.toSet())
         var copied = ""
@@ -89,7 +88,7 @@ class LogLevelColorsUiTest(private val dark: Boolean, private val level: LogLeve
             onNodeWithTag("copy-selection").performClick()
             assertEquals(controller.state.value.visible.single().asText(), copied)
 
-            onNodeWithTag("soft-wrap").performClick()
+            inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
             waitUntil { controller.state.value.softWrap }
             assertTrue(record.logLayout().lineCount > 2, "The fixture must actually soft-wrap")
             assertRecordColors()

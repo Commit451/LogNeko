@@ -13,7 +13,6 @@ class ViewSettingsControllerTest {
         override suspend fun devices(adb: String) = listOf(AdbDevice("synthetic-wrap", "device", "Synthetic"))
         override fun lines(adb: String, serial: String) = emptyFlow<String>()
         override fun records(adb: String, serial: String) = flow { emit(row.copy(message = message)); awaitCancellation() }
-        override suspend fun clear(adb: String, serial: String) = Unit
     }
 
     @Test fun wrappingDefaultsOffAndRestoresWithoutWritingPreferences() = runTest {

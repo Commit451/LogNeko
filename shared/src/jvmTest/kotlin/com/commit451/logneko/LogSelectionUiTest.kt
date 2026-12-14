@@ -36,7 +36,6 @@ class LogSelectionUiTest {
             rows.forEach { emit(it) }
             awaitCancellation()
         }
-        override suspend fun clear(adb: String, serial: String) = Unit
     }
 
     private fun withLogs(

@@ -16,11 +16,11 @@ import java.util.UUID
 import javax.imageio.ImageIO
 import kotlin.test.*
 
-/** Opt-in: destructive clearing is restricted to an explicitly selected emulator. */
+/** Opt-in integration test for an explicitly selected emulator. */
 class LiveAdbUiTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun realDeviceStreamSearchPauseLocalClearAndConfirmedDeviceClear() {
+    @Test fun realDeviceStreamSearchPauseAndLocalClear() {
         val adb = System.getenv("LOGCAT_TEST_ADB").orEmpty()
         val serial = System.getenv("LOGCAT_TEST_SERIAL").orEmpty()
         assumeTrue("Set LOGCAT_TEST_ADB and LOGCAT_TEST_SERIAL to opt into emulator integration.", adb.isNotBlank() && serial.startsWith("emulator-"))
@@ -78,7 +78,7 @@ class LiveAdbUiTest {
             assertEquals(selectedRows.joinToString("\n") { it.asText() }, copied)
             val warning = selectedRows.first { it.message.endsWith("-warning") }
             listOf(false, true).forEach { wrap ->
-                if (controller.state.value.softWrap != wrap) compose.onNodeWithTag("soft-wrap").performClick()
+                if (controller.state.value.softWrap != wrap) compose.inLogViewSettings { onNodeWithTag("soft-wrap").performClick() }
                 compose.waitUntil { controller.state.value.softWrap == wrap }
                 val warningCell = compose.onNodeWithTag("log-text-${warning.id}", useUnmergedTree = true)
                 val layouts = mutableListOf<TextLayoutResult>()
@@ -129,22 +129,13 @@ class LiveAdbUiTest {
             emit("i", "after-local-clear")
             compose.waitUntil(5_000) { controller.state.value.visible.size == 1 }
             assertTrue(controller.state.value.visible.single().message.endsWith("after-local-clear"))
-            compose.onNodeWithTag("clear-device").performClick()
-            compose.onNodeWithText("Cancel").performClick()
-            assertTrue(dump().contains(token), "Cancelling the confirmation must not clear anything")
-            compose.onNodeWithTag("clear-device").performClick()
-            compose.onNodeWithTag("confirm-clear-device").performClick()
-            compose.waitUntil(10_000) { !controller.state.value.clearing && controller.state.value.notice?.startsWith("Device buffers cleared") == true }
-            assertFalse(dump().contains(token), "Read back the real device to prove confirmed clear took effect")
-            emit("i", "after-device-clear")
-            compose.waitUntil(5_000) { controller.state.value.visible.any { it.message.endsWith("after-device-clear") } }
             compose.onNodeWithTag("settings").performClick()
             compose.onNodeWithTag("setup").performClick()
             compose.onNodeWithText("ADB is ready").assertExists()
             compose.onNodeWithTag("back").performClick()
             compose.onNodeWithTag("close-settings").performClick()
             compose.onNodeWithTag("search").assertTextContains(token, substring = true)
-            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, whole-row Copy, exact-substring mouse selection and Copy with Soft wrap off/on, click without inspection UI or implicit Copy, pause/resume, local clear preserved device history, cancel preserved device history, confirmed clear read back empty, post-clear streaming, navigation.")
+            println("LIVE ADB VERIFIED: stream, severity/tag/PID/search, whole-row Copy, exact-substring mouse selection and Copy with Soft wrap off/on, click without inspection UI or implicit Copy, pause/resume, local clear preserved device history, post-clear streaming, navigation.")
         } finally { controller.close() }
     }
 }

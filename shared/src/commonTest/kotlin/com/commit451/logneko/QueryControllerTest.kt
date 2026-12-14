@@ -12,7 +12,6 @@ class QueryControllerTest {
         override suspend fun devices(adb: String) = listOf(AdbDevice("fixture", "device", "Fixture"))
         override fun lines(adb: String, serial: String) = emptyFlow<String>()
         override fun records(adb: String, serial: String) = flow { emit(row); awaitCancellation() }
-        override suspend fun clear(adb: String, serial: String) = Unit
         override suspend fun metadata(adb: String, serial: String): DeviceMetadata {
             if (failMetadata) error("fixture metadata denied")
             return DeviceMetadata()

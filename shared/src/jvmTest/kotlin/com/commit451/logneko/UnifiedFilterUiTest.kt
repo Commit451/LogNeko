@@ -29,7 +29,6 @@ class UnifiedFilterUiTest {
         override suspend fun devices(adb: String) = listOf(AdbDevice("synthetic-emulator", "device", "Synthetic_demo_emulator"))
         override fun lines(adb: String, serial: String) = emptyFlow<String>()
         override fun records(adb: String, serial: String) = flow { rows.forEach { emit(it) }; awaitCancellation() }
-        override suspend fun clear(adb: String, serial: String) = Unit
     }
 
     private fun start(app: LogcatController) {
@@ -62,6 +61,7 @@ class UnifiedFilterUiTest {
             compose.onNodeWithTag("search").performTextReplacement("name:Invalid tag:Network pid:abc")
             compose.waitUntil { app.state.value.queryError != null && app.state.value.visible.isEmpty() }
             compose.onNodeWithTag("search").assertTextContains("PID must be a non-negative whole number", substring = true).assertIsDisplayed()
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").assertIsNotEnabled()
             assertEquals(Connection.LIVE, app.state.value.connection)
 
@@ -87,6 +87,7 @@ class UnifiedFilterUiTest {
             app = controller
             compose.setContent { App(controller) }
             start(controller)
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("saved-filters").performClick()
             compose.onNodeWithTag("saved-Legacy").performClick()
             compose.waitUntil { controller.state.value.visible.isEmpty() }
@@ -95,11 +96,13 @@ class UnifiedFilterUiTest {
             compose.onNodeWithTag("search").performTextReplacement("name:Legacy tag:Network level:ERROR")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.waitUntil { controller.state.value.visible.size == 2 }
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").performClick()
             compose.waitUntil { controller.state.value.savedFilters.single().filter.search == "name:Legacy tag:Network level:ERROR" }
             assertEquals(controller.state.value.filter, settings.savedFilters().single().filter)
             compose.onNodeWithTag("search").performTextReplacement("name:Legacy tag:Network")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").performClick()
             compose.waitUntil { settings.savedFilters().single().filter.search == "name:Legacy tag:Network" }
             assertEquals(LogLevel.VERBOSE, settings.savedFilters().single().filter.minimum)
@@ -118,6 +121,7 @@ class UnifiedFilterUiTest {
             app = controller
             compose.setContent { App(controller) }
             start(controller)
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("saved-filters").performClick()
             compose.onNodeWithTag("saved-Legacy").performClick()
             compose.waitUntil { controller.state.value.visible.size == 1 }
@@ -127,6 +131,7 @@ class UnifiedFilterUiTest {
             compose.onNodeWithTag("search").performTextReplacement("name:Legacy tag:Network")
             compose.onNodeWithTag("search").performKeyInput { pressKey(Key.Escape) }
             compose.waitUntil { controller.state.value.visible.size == 2 }
+            compose.onNodeWithTag("query-suggestions").performClick()
             compose.onNodeWithTag("save-filter").performClick()
             compose.waitUntil { controller.state.value.savedFilters.single().filter.search == "name:Legacy tag:Network" }
             assertNull(child.get("tag", null)); assertNull(child.get("pid", null))

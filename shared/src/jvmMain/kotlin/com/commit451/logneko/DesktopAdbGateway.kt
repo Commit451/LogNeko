@@ -123,10 +123,6 @@ class DesktopAdbGateway(
         DeviceMetadataParser.parse(packages.await(), processes.await(), time * 1000L)
     }
 
-    override suspend fun clear(adb: String, serial: String) {
-        adbCommand(adb, listOf("-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-c"))
-    }
-
     override fun lines(adb: String, serial: String): Flow<String> = stream(
         adb, listOf("-s", serial, "logcat", "-b", "main", "-b", "system", "-b", "crash", "-v", "threadtime", "-T", "2000", "*:V"),
     ) { input -> val reader = input.bufferedReader(); ({ reader.readLine() }) }

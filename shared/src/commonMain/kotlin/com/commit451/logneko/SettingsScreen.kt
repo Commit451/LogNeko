@@ -16,7 +16,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
+private fun SettingSwitch(
+    label: String, checked: Boolean, onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier, enabled: Boolean = true,
+) {
+    Row(
+        modifier.fillMaxWidth().toggleable(checked, enabled, Role.Switch, onValueChange = onChange).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, enabled = enabled, onCheckedChange = null)
+    }
+}
+
+@Composable
 internal fun SettingsScreen(
+    matchCase: Boolean,
+    softWrap: Boolean,
+    softWrapForced: Boolean,
+    onMatchCase: (Boolean) -> Unit,
+    onSoftWrap: (Boolean) -> Unit,
     visibleColumns: Set<LogColumn>,
     includeDateInTime: Boolean,
     error: String?,
@@ -50,6 +69,11 @@ internal fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedButton(onClick = onSetup, modifier = Modifier.testTag("setup")) { Text("ADB setup") }
+                HorizontalDivider(Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                Text("Log view", style = MaterialTheme.typography.titleMedium)
+                SettingSwitch("Match case", matchCase, onMatchCase)
+                SettingSwitch("Soft wrap", softWrap, onSoftWrap, Modifier.testTag("soft-wrap"), enabled = !softWrapForced)
+                if (softWrapForced) Text("Required while a visible line exceeds 100,000 characters.", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider(Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Text("Visible columns", style = MaterialTheme.typography.titleMedium)
                 Text(

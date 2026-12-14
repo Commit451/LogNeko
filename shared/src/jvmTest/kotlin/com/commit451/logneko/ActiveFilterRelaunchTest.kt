@@ -46,7 +46,6 @@ object ActiveFilterProcessFixture {
             override suspend fun resolve(override: String) = error("This fixture must not start ADB")
             override suspend fun devices(adb: String) = emptyList<AdbDevice>()
             override fun lines(adb: String, serial: String) = emptyFlow<String>()
-            override suspend fun clear(adb: String, serial: String) = Unit
         }
         runBlocking {
             val app = LogcatController(gateway, Dispatchers.Unconfined, Dispatchers.Unconfined,

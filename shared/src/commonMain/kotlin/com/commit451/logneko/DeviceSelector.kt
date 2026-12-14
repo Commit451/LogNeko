@@ -5,7 +5,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,7 +26,10 @@ internal fun DeviceSelector(state: LogcatState, onSelect: (String) -> Unit, onRe
     val device = state.selectedDevice
     Box(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
         OutlinedButton(
-            onClick = { expanded = true },
+            onClick = {
+                expanded = true
+                if (state.adbPath != null && !state.scanning) onRefresh()
+            },
             modifier = Modifier.fillMaxWidth().testTag("device-selector")
                 .semantics { contentDescription = "Select device or emulator" },
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -40,6 +42,10 @@ internal fun DeviceSelector(state: LogcatState, onSelect: (String) -> Unit, onRe
                 device?.let {
                     Text(it.serial, style = MaterialTheme.typography.labelSmall, fontFamily = Mono, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            if (state.connection == Connection.DISCONNECTED) {
+                Spacer(Modifier.width(8.dp))
+                Text("Disconnected", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.width(8.dp))
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
@@ -65,7 +71,8 @@ internal fun DeviceSelector(state: LogcatState, onSelect: (String) -> Unit, onRe
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            state.devices.forEach { candidate ->
+            state.devices.forEachIndexed { index, candidate ->
+                if (index > 0) Spacer(Modifier.height(8.dp))
                 val isSelected = candidate.serial == state.selectedSerial
                 DropdownMenuItem(
                     text = {
@@ -82,14 +89,6 @@ internal fun DeviceSelector(state: LogcatState, onSelect: (String) -> Unit, onRe
                     modifier = Modifier.testTag("device-${candidate.serial}").semantics { selected = isSelected },
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            DropdownMenuItem(
-                text = { Text(if (state.scanning) "Refreshing…" else "Refresh devices") },
-                leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
-                onClick = { menuFocus.requestFocus(); onRefresh() },
-                enabled = state.adbPath != null && !state.scanning,
-                modifier = Modifier.testTag("refresh-devices"),
-            )
         }
     }
 }
